@@ -62,6 +62,7 @@ final class UnresolvedReferences implements Check
         return match (true) {
             $kind === UnresolvedReference::DANGLING_EDGE => [Severity::Low, 'A link to '.(is_string($missing) ? $missing : $id).' was dropped: its target does not exist.', 'Usually a class that was renamed or removed; check the code at this line.'],
             $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'dynamic' => [Severity::Low, "A Livewire component named at run time ({$value}) cannot be checked statically.", 'Nothing to do if the name is always valid.'],
+            $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'no-method' => [Severity::Low, "No Livewire component that renders this view declares a public method \"{$value}\".", 'If a package trait or base class provides it, ignore this; otherwise add the method or fix the name.'],
             $kind === UnresolvedReference::LIVEWIRE => [Severity::Low, "No class was found for the Livewire component \"{$value}\".", 'If a package registers it, ignore this; otherwise check the name and the class namespace.'],
             ($target['by'] ?? null) === 'view' => [Severity::Medium, "View \"{$value}\" was not found: rendering it throws InvalidArgumentException.", 'Create resources/views/'.str_replace('.', '/', $value).'.blade.php (or .php), or fix the view name.'],
             ($target['by'] ?? null) === 'action' => [Severity::Medium, "No route uses {$value}.", 'Add a route for this action, or fix the action name.'],

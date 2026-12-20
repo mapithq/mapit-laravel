@@ -2,6 +2,7 @@
 
 use Mapit\Graph\Confidence;
 use Mapit\Graph\Graph;
+use Mapit\Impact\ImpactAnalyzer;
 use Mapit\Scanner;
 use Mapit\Tests\Support\ExpectedGraph;
 
@@ -108,9 +109,7 @@ it('reports the embeds it cannot name, and nothing for Livewire\'s own tags', fu
 
     $expected = [];
     foreach ($rows as [$name, $reason, $at]) {
-        if ($reason !== 'no-method') {
-            $expected[$name] = [$reason, [$at]];
-        }
+        $expected[$name] = [$reason, [$at]];
     }
     $actual = [];
     foreach ($result->metadata['unresolved'] as $entry) {
@@ -123,5 +122,27 @@ it('reports the embeds it cannot name, and nothing for Livewire\'s own tags', fu
 
     expect($actual)->toBe($expected)
         ->and(array_filter($result->graph->nodes(), static fn ($n): bool => isset($n->meta['livewire_unresolved'])))->toBe([])
-        ->and(array_column(array_filter($result->metadata['problems'], static fn (array $p): bool => str_contains($p['message'], 'Livewire')), 'severity'))->toBe(['low', 'low', 'low']);
+        ->and(array_column(array_filter($result->metadata['problems'], static fn (array $p): bool => str_contains($p['message'], 'Livewire')), 'severity'))->toBe(['low', 'low', 'low', 'low']);
+});
+
+it('runs the component method each wire element names', function () {
+    $rows = ExpectedGraph::fromFile(UI_LEGACY_APP.'/EXPECTED.md')->rows('triggers');
+    $graph = scanUiLegacy();
+
+    $report = ExpectedGraph::diff('triggers', array_map(static fn (array $r): string => "{$r[0]}|triggers|{$r[1]}", $rows), ExpectedGraph::actualEdgeIds($graph, 'triggers'));
+    expect($report)->toBe('', "\n".$report);
+    foreach ($graph->edges() as $edge) {
+        if ($edge->type->value === 'triggers') {
+            expect($edge->confidence)->toBe(Confidence::Certain, $edge->from)
+                ->and($graph->node($edge->to)?->file)->not->toBeNull($edge->to);
+        }
+    }
+    expect($graph->node('ui_element:livewire.order-notes:livewire:POST:$toggle')?->meta['livewire']['magic'] ?? null)->toBeTrue();
+});
+
+it('reaches the page that embeds a component from the table its method writes', function () {
+    $graph = scanUiLegacy();
+    $report = (new ImpactAnalyzer)->analyze($graph, [['id' => 'table:order_notes', 'method' => null]])->toArray();
+
+    expect(array_column($report['pages'], 'id'))->toContain('page:livewire.order-notes', 'page:orders.show');
 });

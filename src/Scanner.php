@@ -15,6 +15,7 @@ use Mapit\Extractors\FilamentExtractor;
 use Mapit\Extractors\FormRequestExtractor;
 use Mapit\Extractors\InertiaExtractor;
 use Mapit\Extractors\JobExtractor;
+use Mapit\Extractors\LivewireExtractor;
 use Mapit\Extractors\MigrationExtractor;
 use Mapit\Extractors\ModelExtractor;
 use Mapit\Extractors\NotificationExtractor;
@@ -53,6 +54,7 @@ final class Scanner
             new BladeExtractor,
             new PolicyExtractor,
             new FilamentExtractor,
+            new LivewireExtractor,
             new EventExtractor,
             new JobExtractor,
             new NotificationExtractor,
@@ -73,6 +75,7 @@ final class Scanner
             new BladeExtractor,
             new PolicyExtractor,
             new FilamentExtractor,
+            new LivewireExtractor,
             new EventExtractor,
             new JobExtractor,
             new NotificationExtractor,

@@ -290,13 +290,17 @@ out. Additive; `schema_version` stays 1.
 | `includes` edge of an embed or a full-page component | `directive: livewire`, `component` (FQCN), `name` (when one was written), `via` (`class`, `registered`, `namespace`, `legacy-namespace`). `name` and `via` only when every use of the edge agrees |
 | `metadata.unresolved[]` | `kind: livewire`, `id: livewire:<name as written>`, `target` `{by: livewire, value, reason}` with `reason` `dynamic` or `no-class` |
 
-Not emitted yet:
+#### `wire:click` and `wire:submit`
+
+In a view that components render, the element has a `triggers` edge to `controller_action:<FQCN>@<method>` for each of
+them that declares the method public (itself, an app parent or an app trait). `certain` when one component renders the
+view, `inferred` when several do. The method is followed like a controller's.
 
 | Where | Meta |
 |---|---|
-| `triggers` edge | from a `livewire` element to `controller_action:<FQCN>@<method>` |
-| `ui_element` with a magic action (`$set`, `$toggle`, ...) | `livewire.magic: true` |
-| `metadata.unresolved[]` | `kind: livewire` with the reason `no-method` |
+| `ui_element` with a magic action (`$set`, `$toggle`, `$parent.save`, ...) | `livewire.magic: true`, no edge |
+| `ui_element` whose method name is built at run time (`wire:click="save{{ $x }}"`) | `livewire.computed: true`, no edge |
+| `metadata.unresolved[]` | `kind: livewire`, `id: livewire:<view>@<method>`, `target.reason: no-method`: no component that renders the view declares it public |
 
 ### Inertia pages
 
@@ -427,7 +431,7 @@ Use `from`, `to` and `type`.
 
 | `registers` | panel, resource | resource, page | A panel's resources and pages; a resource's pages. |
 | `manages` | resource | model | `$model` (`meta.via: convention` when it is only implied by the name). |
-| `triggers` | ui_element | controller_action | The code a Filament action or save form runs on the server; the component method a Livewire element runs (planned, ADR 0039). |
+| `triggers` | ui_element | controller_action | The code a Filament action or save form runs on the server; the component method a Livewire element runs (ADR 0039). |
 
 From an actor, a `writes` edge with `meta.via: convention` is Filament's default save,
 which no line of the app states. An `authorized_by` edge with `meta.via: filament` is
