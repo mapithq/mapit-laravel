@@ -102,7 +102,7 @@ final class Resolver
 
                 $confidence = $edge->confidence;
                 $meta = $edge->meta;
-                unset($meta['mixed']);
+                unset($meta['mixed'], $meta['rewritten']);
                 $evidence = $edge->evidence;
                 if (isset($byName[$from]) || isset($byName[$to])) {
                     // An edge through a ternary or an app helper keeps its confidence: finding the route by name does not settle
@@ -269,6 +269,9 @@ final class Resolver
         foreach ($edges as $edge) {
             [$asks, $via, $reason] = $this->asks($edge, (string) $node->meta['uri'], $pages, $nodes);
             $match = $this->matchAll($matcher, $method, $asks, $via);
+            if (($edge->meta['rewritten'] ?? false) === true && $match->targets !== [] && ! $this->everyVersionAgrees((string) $edge->meta['href'], $asks)) {
+                $match = new RouteMatch($match->targets, true, bases: $match->bases);
+            }
             if ($match->targets === []) {
                 $missed[] = $edge;
                 $relative = $relative && ($edge->meta['relative'] ?? false) === true;
@@ -385,6 +388,22 @@ final class Resolver
         }
 
         return [$asks, 'relative', null];
+    }
+
+    /**
+     * Whether every Inertia version sends a relative href that `<Link>` or `<Form>` rewrites where a browser
+     * would (ADR 0034, amendment): it starts with `./` and has no `..`, or each base sits at the root.
+     *
+     * @param  list<array{path: string, domain: string|null, route: string|null, base: string|null}>  $asks
+     */
+    private function everyVersionAgrees(string $href, array $asks): bool
+    {
+        $path = (string) preg_split('/[?#]/', $href, 2)[0];
+        if (str_starts_with($path, './') && ! in_array('..', explode('/', $path), true)) {
+            return true;
+        }
+
+        return array_filter($asks, static fn (array $ask): bool => $ask['base'] !== null && strrpos($ask['base'], '/') > 0) === [];
     }
 
     /**

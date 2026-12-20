@@ -159,3 +159,27 @@ Node parser see [ADR 0026](decisions/0026-inertia-client-parsing.md).
 ## Wrong edges
 
 None.
+
+# Accuracy on the `inertia-links` fixture
+
+The links of Vue, React and Svelte pages that name a file or are relative, compared with
+[EXPECTED.md](../tests/Fixtures/apps/inertia-links/EXPECTED.md). Only the edges from elements to routes
+are scored.
+
+## Edges
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `navigates_to` | 18 | 18 | 18 | 0 | 0 | 11 | 100.0% | 100.0% |
+| `submits_to` | 1 | 1 | 1 | 0 | 0 | 1 | 100.0% | 100.0% |
+| **Total** | 19 | 19 | 19 | 0 | 0 | 12 | 100.0% | 100.0% |
+
+## Nodes
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| **Total** | 0 | 0 | 0 | 0 | 0 | 0 | — | — |
+
+## Wrong edges
+
+None.

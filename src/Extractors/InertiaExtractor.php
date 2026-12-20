@@ -26,6 +26,7 @@ use Mapit\Resolve\PageBases;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\RelativeUrl;
 use Mapit\Support\StaticFiles;
 
 /**
@@ -124,7 +125,7 @@ final class InertiaExtractor implements Extractor
         }
 
         // Every include is known by now, so a link can be asked on the domains of its page.
-        $bases = new PageBases($graph->nodes(), $graph->edges());
+        $bases = new PageBases($graph->nodes(), $graph->edges(), $files);
 
         foreach ($owners as $file => $owner) {
             $analysis = $this->analyze($files, $file);
@@ -216,7 +217,9 @@ final class InertiaExtractor implements Extractor
         $lines = array_values(array_unique([$element->line, ...$element->lines]));
         sort($lines);
         $evidence = array_map(fn (int $line): Evidence => $this->evidence($files, $file, $line), $lines);
-        $target = $this->path($element->target);
+        // A literal with no leading `/` is read from the page's own address; the resolver does that (ADR 0034).
+        $relative = $element->targetKind === ScriptCall::LITERAL && $this->isRelative($element->target);
+        $target = $relative ? '/'.trim(preg_split('/[?#]/', $element->target, 2)[0], '/') : $this->path($element->target);
         // A file in public/ (ADR 0041). `//host/a.js` is another site's address, not a path of this app.
         $static = StaticFiles::of($files);
         $asset = $element->targetKind === ScriptCall::LITERAL && $target !== null
@@ -244,7 +247,12 @@ final class InertiaExtractor implements Extractor
                 array_filter(['uri' => $target, 'method' => $element->method === 'GET' ? null : $element->method, 'asset' => $asset]),
                 Confidence::Certain, $evidence,
             ));
-            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $asset ? [...$meta, 'asset' => true] : $meta));
+            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [
+                ...$meta, ...($asset ? ['asset' => true] : []),
+                ...($relative ? ['href' => $element->target, 'relative' => true] : []),
+                // Only for the resolver, which removes it (ADR 0034, amendment).
+                ...($relative && $element->rewritten ? ['rewritten' => true] : []),
+            ]));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
             $value = substr($element->target, strpos($element->target, ':') + 1);
@@ -264,6 +272,16 @@ final class InertiaExtractor implements Extractor
             if (count($targets) === 1) {
                 $graph->addEdge(new Edge($id, array_key_first($targets), $type, Confidence::Inferred, $evidence, [...$meta, 'via' => 'url-pattern']));
             }
+        } elseif ($element->targetKind === ScriptCall::PATTERN && $this->isRelative($element->target) && ! str_starts_with($element->target, '{}')) {
+            // A pattern that starts with a hole is skipped: the hole may be a whole URL.
+            $targets = $this->relativeMatches($page->id, $element->method, $element->target, $routes, $bases);
+            if (count($targets) === 1) {
+                $base = reset($targets);
+                $graph->addEdge(new Edge($id, (string) array_key_first($targets), $type, Confidence::Inferred, $evidence, [
+                    ...$meta, 'href' => $element->target, 'relative' => true,
+                    ...($base === null ? ['via' => 'assumed-root'] : ['via' => 'url-pattern', 'base_route' => $base]),
+                ]));
+            }
         }
 
         // A condition reads `auth.can.update` as `$page.props.auth.can.update`, `props.auth.can.update`
@@ -275,6 +293,39 @@ final class InertiaExtractor implements Extractor
                 }
             }
         }
+    }
+
+    /**
+     * The routes a relative pattern fits, resolved against each route that serves the page; with none, against `/`.
+     * None for a document with a `<base href>`, which Mapit does not model.
+     *
+     * @return array<string, string|null> route id => the route it was resolved against
+     */
+    private function relativeMatches(string $page, string $method, string $pattern, RouteMatcher $routes, PageBases $bases): array
+    {
+        if ($bases->hasBaseTag($page)) {
+            return [];
+        }
+
+        $found = [];
+        foreach ($bases->of($page) ?: [['route' => null, 'uri' => '/', 'domain' => null]] as $base) {
+            if ($base['uri'] === null) {
+                continue; // a prefix that cannot be read gives no base
+            }
+            $path = RelativeUrl::resolve($base['uri'], $pattern);
+            $ids = $routes->matching($method, static fn (string $uri): bool => RoutePattern::matches($path, $uri));
+            foreach (array_keys($routes->choose($ids, $base['domain'])->targets) as $id) {
+                $found[$id] ??= $base['route'];
+            }
+        }
+
+        return $found;
+    }
+
+    /** Whether a browser reads the target from the page's address: not a root path, only a query, or empty. */
+    private function isRelative(string $target): bool
+    {
+        return $target !== '' && ! in_array($target[0], ['/', '\\', '?', '#'], true);
     }
 
     /** The URL path of a literal or pattern target: no query, no fragment, no trailing slash, and it has to start with `/`. */

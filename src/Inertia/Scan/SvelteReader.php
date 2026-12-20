@@ -88,13 +88,14 @@ final class SvelteReader
             }
             $method = strtoupper(self::attribute($element, 'method', $imports)[1] ?? (isset($action[2]) && $action[2] !== 'form' ? $action[2] : ($action[0] === ScriptCall::ACTION ? 'post' : 'get')));
 
-            return VueReader::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit);
+            return VueReader::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit, rewritten: true);
         }
         if (in_array($name, ['a', 'button'], true) && self::useInertia($element) !== null) {
             $options = self::useInertia($element);
-            $href = self::attribute($element, 'href', $imports) ?? (isset($options['href']) ? [ScriptCall::LITERAL, $options['href']] : null);
+            $attribute = self::attribute($element, 'href', $imports);
+            $href = $attribute ?? (isset($options['href']) ? [ScriptCall::LITERAL, $options['href']] : null);
 
-            return $href === null ? [] : VueReader::emit($name === 'button' ? 'button' : 'link', strtoupper($options['method'] ?? 'get'), $href, $label, $element['line'], [], [], $conditions);
+            return $href === null ? [] : VueReader::emit($name === 'button' ? 'button' : 'link', strtoupper($options['method'] ?? 'get'), $href, $label, $element['line'], [], [], $conditions, rewritten: $attribute === null);
         }
 
         $events = match ($name) {
@@ -146,7 +147,7 @@ final class SvelteReader
             $only = $keys[1];
         }
 
-        return VueReader::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, $label, $element['line'], [], $only, $conditions, $explicit);
+        return VueReader::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, $label, $element['line'], [], $only, $conditions, $explicit, rewritten: true);
     }
 
     /**

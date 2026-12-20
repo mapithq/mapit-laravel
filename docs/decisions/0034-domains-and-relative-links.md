@@ -172,6 +172,23 @@ Not read: a provider outside `app/Providers/` (a module's), a `$this->booted(...
 by a package provider (runtime mode sees those), and the `$namespace` property of a provider (an action written as
 `'Controller@method'` is assumed under `App\Http\Controllers`, as without a namespace).
 
+## Amendment: relative links in Vue, React and Svelte (2026-12-20)
+
+A literal target in a component that does not start with `/` (and is not empty or only a query) is resolved as a
+relative href is above, against the routes that render the page: the same placeholder a Blade link gets, with
+`meta.href` and `meta.relative` on the edge. `router.visit('x')`, `form.post('x')` and `<a use:inertia href="x">`
+resolve as a browser does.
+
+`<Link>`, `<Form>` and `use:inertia={{ href }}` rewrite the string before visiting it, and `@inertiajs/core` 2.0.15
+to 3.9 sends a bare `settings` on `/admin/users` to `/admin/admin/settings`. Mapit does not read the installed
+version. The destination drawn is the browser's, which is what the author meant, and it is `certain` only when every
+version agrees: the href starts with `./` and has no `..`, or every base sits at the root (`/users`, not
+`/admin/users`). Otherwise the edge is `inferred`.
+
+A relative pattern (`` `orders/${id}` ``) is resolved against each base, then matched as other patterns are: one
+`inferred` edge only when exactly one route fits, with `meta.relative` and `meta.base_route`. A pattern that starts
+with a hole is skipped, because the hole may be a whole URL. A page with a `<base href>` gives no edge.
+
 ## Consequences
 
 - Ids of routes with a non-literal domain change once. Saved graphs and diffs that hold them will show

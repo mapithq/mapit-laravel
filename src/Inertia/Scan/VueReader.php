@@ -86,7 +86,7 @@ final class VueReader
             }
             $method = strtoupper(self::attribute($element, 'method', $imports)[1] ?? (isset($action[2]) && $action[2] !== 'form' ? $action[2] : ($action[0] === ScriptCall::ACTION ? 'post' : 'get')));
 
-            return self::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit);
+            return self::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit, rewritten: true);
         }
 
         $handlerName = match ($name) {
@@ -142,7 +142,7 @@ final class VueReader
             $only = $keys[1];
         }
 
-        return self::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, self::text($element['text']), $element['line'], [], $only, $conditions, $explicit);
+        return self::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, self::text($element['text']), $element['line'], [], $only, $conditions, $explicit, rewritten: true);
     }
 
     /**
@@ -151,9 +151,10 @@ final class VueReader
      * @param  list<string>  $only
      * @param  list<array{expr: string, line: int}>  $conditions
      * @param  bool  $explicit  whether the code says the method; only a Wayfinder action cares, as the route has its own
+     * @param  bool  $rewritten  see {@see ClientElement}
      * @return list<ClientElement>
      */
-    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true): array
+    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true, bool $rewritten = false): array
     {
         [$targetKind, $url] = $target;
         if (in_array($targetKind, [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && preg_match('~^(?:[a-z][a-z0-9+.-]*:|//|#)~i', $url)) {
@@ -166,7 +167,7 @@ final class VueReader
             default => $url,
         };
 
-        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit)];
+        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit, $rewritten)];
     }
 
     /**

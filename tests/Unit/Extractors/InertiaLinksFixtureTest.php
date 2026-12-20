@@ -21,7 +21,7 @@ function inertiaLinksElements(): array
 {
     $elements = [];
     foreach (scanInertiaLinks()->graph->nodes() as $node) {
-        if ($node->type === NodeType::UiElement) {
+        if ($node->type === NodeType::UiElement && str_starts_with($node->id, 'ui_element:inertia::Orders/Index:')) {
             $elements[$node->id] = [$node->meta['target_kind'] ?? null, $node->meta['file'] ?? null];
         }
     }
@@ -52,10 +52,13 @@ it('draws no edge to a static file that no route answers, and lets a route win',
     $prefix = 'ui_element:inertia::Orders/Index:link:GET:';
     $edges = [];
     foreach (scanInertiaLinks()->graph->edges() as $edge) {
-        if (str_starts_with($edge->from, 'ui_element:') && $edge->type === EdgeType::NavigatesTo) {
+        if (! str_starts_with($edge->from, 'ui_element:inertia::Orders/Index:')) {
+            continue;
+        }
+        if ($edge->type === EdgeType::NavigatesTo) {
             $edges[$edge->from] = $edge->to;
         }
-        expect($edge->type === EdgeType::SubmitsTo && str_starts_with($edge->from, 'ui_element:'))->toBeFalse($edge->from);
+        expect($edge->type === EdgeType::SubmitsTo)->toBeFalse($edge->from);
     }
     ksort($edges);
 
@@ -76,8 +79,43 @@ it('leaves no route, unresolved entry or doctor line for a static file', functio
     }
     $problems = (new Doctor)->diagnose($result->graph, $result->metadata['unresolved'], ProjectFiles::for(INERTIA_LINKS_FIXTURE));
     $messages = implode("\n", array_map(fn ($p): string => $p->message, $problems));
-    expect($placeholders)->toBe(['route:?:/suppliers'])
-        ->and(array_column($result->metadata['unresolved'], 'id'))->toBe(['route:?:/suppliers'])
+    expect($placeholders)->toBe(['route:?:/missing', 'route:?:/suppliers'])
+        ->and(array_column($result->metadata['unresolved'], 'id'))->toBe(['route:?:/missing', 'route:?:/suppliers'])
         ->and($messages)->toContain('/suppliers')
         ->not->toContain('/files/')->not->toContain('/storage/')->not->toContain('/uploads/');
+});
+
+it('links every relative href exactly as the ground truth says', function () {
+    // A Windows checkout has CRLF line endings.
+    $expected = str_replace("\r\n", "\n", file_get_contents(INERTIA_LINKS_FIXTURE.'/EXPECTED.md'));
+    preg_match_all('/^\| `(ui_element:(?![^`]*Orders\/Index:)[^`]+)` \| `([^`]+)` \| (certain|inferred) \|(.*)\|$/m', $expected, $rows, PREG_SET_ORDER);
+    $want = [];
+    foreach ($rows as [, $from, $to, $confidence, $via]) {
+        $want[] = trim("{$from} {$to} {$confidence} ".trim($via));
+    }
+    $got = [];
+    foreach (scanInertiaLinks()->graph->edges() as $edge) {
+        if (str_starts_with($edge->from, 'ui_element:') && ! str_starts_with($edge->from, 'ui_element:inertia::Orders/Index:')
+            && in_array($edge->type, [EdgeType::NavigatesTo, EdgeType::SubmitsTo], true)) {
+            $got[] = trim("{$edge->from} {$edge->to} {$edge->confidence->value} ".($edge->meta['via'] ?? ''));
+        }
+    }
+    sort($want);
+    sort($got);
+
+    expect($rows)->toHaveCount(16)
+        ->and($got)->toBe($want);
+});
+
+it('says what a relative link was resolved against, and keeps its mark out of the graph', function () {
+    $edges = [];
+    foreach (scanInertiaLinks()->graph->edges() as $edge) {
+        $edges[$edge->from][$edge->to] = $edge->meta;
+        expect($edge->meta)->not->toHaveKey('rewritten');
+    }
+    $users = 'ui_element:inertia::Admin/Users:link:GET:';
+
+    expect($edges["{$users}settings"]['route:GET:/admin/settings'])->toMatchArray(['href' => 'settings', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
+        ->and($edges["{$users}reports/{}"]['route:GET:/admin/reports/{report}'])->toMatchArray(['href' => 'reports/{}', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
+        ->and($edges)->not->toHaveKey("{$users}{}/edit");
 });
