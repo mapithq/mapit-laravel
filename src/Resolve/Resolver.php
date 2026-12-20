@@ -12,6 +12,7 @@ use Mapit\Graph\Merge;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\RelativeUrl;
 
 /**
  * Runs after all extractors and links what they only knew by name (schema section 10,
@@ -101,6 +102,7 @@ final class Resolver
 
                 $confidence = $edge->confidence;
                 $meta = $edge->meta;
+                unset($meta['mixed']);
                 $evidence = $edge->evidence;
                 if (isset($byName[$from]) || isset($byName[$to])) {
                     // An edge through a ternary or an app helper keeps its confidence: finding the route by name does not settle
@@ -123,7 +125,7 @@ final class Resolver
                 }
                 if ($match !== null) {
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
-                    $meta += array_filter(['via' => $match->targets[$newTo]]);
+                    $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
                 }
 
                 $resolved->addEdge(new Edge($newFrom, $newTo, $edge->type, $confidence, $evidence, $meta));
@@ -172,6 +174,7 @@ final class Resolver
         }
 
         $matcher = new RouteMatcher($nodes);
+        $pages = new PageBases($nodes, $graph->edges(), $files);
         $aliases = null;
         foreach ($nodes as $key => $node) {
             if ($node->type !== NodeType::Route || ! $this->isPlaceholder($node)) {
@@ -196,7 +199,7 @@ final class Resolver
                 )));
             }
             if (isset($node->meta['uri']) && ! isset($node->meta['name']) && ! isset($node->meta['action'])) {
-                $this->byUri($node, $key, $incoming[$key] ?? [], $matcher, $nodes, $assetOnly[$key] ?? false, $computed[$key] ?? false, $renames, $unlinked, $unresolved, $assets, $linked, $moved, $replaced);
+                $this->byUri($node, $key, $incoming[$key] ?? [], $matcher, $pages, $nodes, $assetOnly[$key] ?? false, $computed[$key] ?? false, $renames, $unlinked, $unresolved, $assets, $linked, $moved, $replaced);
 
                 continue;
             }
@@ -252,21 +255,28 @@ final class Resolver
 
     /**
      * A placeholder that asks for a URI. Each edge is matched on its own, because the URL it was written
-     * with may name a host: two links to `/login` can reach different routes. When every edge reaches the
-     * same route for certain, the placeholder is renamed to it, as a name match is.
+     * with may name a host or be relative, and the page it is on has its own routes: two links to
+     * `/login` can reach different routes. When every edge reaches the same route for certain, the
+     * placeholder is renamed to it, as a name match is.
      *
      * @param  list<Edge>  $edges
      */
-    private function byUri(Node $node, string $key, array $edges, RouteMatcher $matcher, array &$nodes, bool $assetOnly, bool $computed, array &$renames, array &$unlinked, array &$unresolved, array &$assets, array &$linked, array &$moved, array &$replaced): void
+    private function byUri(Node $node, string $key, array $edges, RouteMatcher $matcher, PageBases $pages, array &$nodes, bool $assetOnly, bool $computed, array &$renames, array &$unlinked, array &$unresolved, array &$assets, array &$linked, array &$moved, array &$replaced): void
     {
         $method = $node->meta['method'] ?? 'GET';
-        $found = $missed = $domains = [];
+        $found = $missed = $domains = $bases = $reasons = [];
+        $relative = true;
         foreach ($edges as $edge) {
-            $domain = $this->domainOf($edge, $nodes);
-            $match = $matcher->match($method, $node->meta['uri'], $domain);
+            [$asks, $via, $reason] = $this->asks($edge, (string) $node->meta['uri'], $pages, $nodes);
+            $match = $this->matchAll($matcher, $method, $asks, $via);
             if ($match->targets === []) {
                 $missed[] = $edge;
-                $domains[$domain ?? ''] = true;
+                $relative = $relative && ($edge->meta['relative'] ?? false) === true;
+                $reasons[$reason ?? ''] = true;
+                foreach ($asks ?: [['domain' => null, 'base' => null]] as $ask) {
+                    $domains[$ask['domain'] ?? ''] = true;
+                    $bases[$ask['base'] ?? ''] = true;
+                }
             } else {
                 $found[$edge->id()] = $match;
             }
@@ -304,31 +314,107 @@ final class Resolver
         }
 
         $evidence = $found === [] ? $node->evidence : Merge::evidence(array_merge([], ...array_map(static fn (Edge $edge): array => $edge->evidence, $missed)), []);
-        // The host is said only when every link left unresolved asked on the same one.
-        $domain = count($domains) === 1 ? (string) array_key_first($domains) : '';
-        $asked = new Node($node->id, $node->type, $node->label, null, null, [...$node->meta, ...array_filter(['domain' => $domain])], $node->confidence, $evidence);
+        // The host, the base and the reason are said only when every link left unresolved agrees on them.
+        $only = static fn (array $seen): ?string => count($seen) === 1 && (string) array_key_first($seen) !== '' ? (string) array_key_first($seen) : null;
+        $where = array_filter(['domain' => $only($domains), 'base' => $only($bases)]);
+        $asked = new Node($node->id, $node->type, $node->label, null, null, [...$node->meta, ...$where], $node->confidence, $evidence);
 
         $nodes[$key] = $this->placeholder($asked);
         $unlinked[$key] = true;
-        $target = $this->lookedFor($asked, $computed ? 'computed_no_route' : null);
-        $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $evidence, null, $target === null ? null : $target + array_filter(['domain' => $domain]));
+        $target = $this->lookedFor($asked, $computed ? 'computed_no_route' : $only($reasons));
+        if ($target !== null) {
+            $target += $where + array_filter(['relative' => $missed !== [] && $relative]);
+        }
+        $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $evidence, null, $target);
     }
 
     /**
-     * The host a link asks on: the one written in its URL, or for a redirect the domain of its own route.
-     * A link on a page does not say (the page's routes are not followed yet).
+     * What one link asks for: a path on a host, once for each route that serves its page.
+     *
+     * A relative href is resolved against each of those routes; with none, against `/`. A root path is
+     * asked on each of their domains. A URL that names its host is asked there, whatever the page.
      *
      * @param  array<string, Node>  $nodes
+     * @return array{0: list<array{path: string, domain: string|null, route: string|null, base: string|null}>, 1: string|null, 2: string|null}
+     *                                                                                                                                         the asks, `meta.via` of a relative link, and why there is nothing to ask
      */
-    private function domainOf(Edge $edge, array $nodes): ?string
+    private function asks(Edge $edge, string $uri, PageBases $pages, array $nodes): array
     {
-        // `\` is read as `/`, as a browser reads it and as the parser that found the host did.
-        $host = parse_url(str_replace('\\', '/', (string) ($edge->meta['href'] ?? '')), PHP_URL_HOST);
-        if (is_string($host) && $host !== '') {
-            return strtolower($host);
+        $ask = static fn (string $path, ?string $domain, ?string $route = null, ?string $base = null): array => compact('path', 'domain', 'route', 'base');
+        $redirect = ($edge->meta['via'] ?? null) === 'redirect';
+        $page = $pages->pageOf($edge->from);
+        $href = (string) ($edge->meta['href'] ?? '');
+
+        if (($edge->meta['relative'] ?? false) !== true) {
+            // `\` is read as `/`, as a browser reads it and as the parser that found the host did.
+            $host = parse_url(str_replace('\\', '/', $href), PHP_URL_HOST);
+            $domains = match (true) {
+                is_string($host) && $host !== '' => [strtolower($host)],
+                // Ternary branches that ask on different hosts: which one is unknown, so is the host.
+                ($edge->meta['mixed'] ?? false) === true => [null],
+                $redirect => [$nodes[Node::canonicalId($edge->from)]->meta['domain'] ?? null],
+                $page !== null => $pages->domains($page),
+                default => [null],
+            };
+
+            return [array_map(static fn (?string $domain): array => $ask($uri, $domain), $domains), null, null];
         }
 
-        return ($edge->meta['via'] ?? null) === 'redirect' ? ($nodes[Node::canonicalId($edge->from)]->meta['domain'] ?? null) : null;
+        if ($page !== null && $pages->hasBaseTag($page)) {
+            return [[], null, 'base-tag'];
+        }
+        $bases = match (true) {
+            $redirect => $pages->route($edge->from),
+            $page !== null => $pages->of($page),
+            default => [],
+        };
+        if ($bases === []) {
+            return [[$ask(RelativeUrl::resolve('/', $href), null)], 'assumed-root', null];
+        }
+
+        // A route under a prefix that cannot be read gives no base. When another route gives one, the
+        // link is still not settled: a null path asks for nothing and leaves the answer `inferred`.
+        $asks = [];
+        foreach ($bases as $base) {
+            if ($base['uri'] !== null) {
+                $asks[] = $ask(RelativeUrl::resolve($base['uri'], $href), $base['domain'], $base['route'], $base['uri']);
+            }
+        }
+        if ($asks !== [] && count($asks) < count($bases)) {
+            $asks[] = $ask('', null);
+        }
+
+        return [$asks, 'relative', null];
+    }
+
+    /**
+     * The routes a link reaches over everything it asks for. It is `certain` only when every ask gives
+     * the same routes and each is certain on its own; more than three routes is no answer.
+     *
+     * @param  list<array{path: string, domain: string|null, route: string|null, base: string|null}>  $asks
+     */
+    private function matchAll(RouteMatcher $matcher, string $method, array $asks, ?string $via): RouteMatch
+    {
+        $targets = $bases = $answers = [];
+        $inferred = $via === 'assumed-root';
+        foreach ($asks as $ask) {
+            $match = $ask['path'] === '' ? new RouteMatch : $matcher->match($method, $ask['path'], $ask['domain']);
+            $ids = array_keys($match->targets);
+            sort($ids, SORT_STRING);
+            $answers[implode(' ', $ids)] = true;
+            $inferred = $inferred || $match->inferred;
+            foreach ($match->targets as $id => $by) {
+                $targets[$id] ??= $via ?? $by;
+                if ($ask['route'] !== null) {
+                    $bases[$id] ??= $ask['route'];
+                }
+            }
+        }
+        if (count($targets) > RouteMatcher::MAX_TARGETS) {
+            return new RouteMatch;
+        }
+
+        return new RouteMatch($targets, $inferred || count($answers) > 1, bases: $bases);
     }
 
     /** Routes of one definition a name may match before the edge is left unresolved (ADR 0034). */

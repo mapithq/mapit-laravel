@@ -431,11 +431,11 @@ final class BladeExtractor implements Extractor
         // A dynamic target has an edge only for what its ternary branches name.
         $conditional = $target?->kind === Target::DYNAMIC;
         $choices = $conditional ? $target->choices : array_values(array_filter([$target]));
-        // Ternary branches can ask for one path on different hosts. One edge stands for both, and it
-        // cannot name one of them: its host is then unknown.
-        $hosts = [];
+        // Ternary branches can ask for one path on different hosts, or as a root link and a relative one.
+        // One edge stands for both, and it cannot name one of them: it then names neither.
+        $asked = [];
         foreach ($choices as $choice) {
-            $hosts["{$choice->kind} {$choice->value}"][$choice->host ?? ''] = true;
+            $asked["{$choice->kind} {$choice->value}"][$choice->host ?? ($choice->relative ? 'relative' : '')] = true;
         }
         foreach ($choices as $choice) {
             // The `<form>` line comes before its button in the file.
@@ -450,7 +450,13 @@ final class BladeExtractor implements Extractor
                     $choice->via !== null => array_filter(['via' => $choice->via, 'ternary' => $conditional ?: null, 'guarded' => $choice->guarded ?: null]),
                     $conditional => ['via' => 'ternary'],
                     default => [],
-                } + ($choice->kind === Target::ASSET ? ['asset' => true] : []) + ($choice->host === null || count($hosts["{$choice->kind} {$choice->value}"]) > 1 ? [] : ['href' => $choice->raw]),
+                } + ($choice->kind === Target::ASSET ? ['asset' => true] : [])
+                    + match (true) {
+                        // Only for the resolver, which removes it: the branches do not agree on what is asked.
+                        count($asked["{$choice->kind} {$choice->value}"]) > 1 => ['mixed' => true],
+                        $choice->raw !== null => array_filter(['href' => $choice->raw, 'relative' => $choice->relative]),
+                        default => [],
+                    },
             ));
         }
 

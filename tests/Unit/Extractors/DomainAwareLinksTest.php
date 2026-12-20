@@ -8,7 +8,7 @@ use Mapit\Tests\Support\ExpectedGraph;
 
 /*
  * Links, redirects and Inertia links matched by domain (ADR 0034). The `multi-domain` fixture is the
- * ground truth; relative hrefs and the page's own domain are not followed yet. Other cases are small
+ * ground truth (relative hrefs are in RelativeLinksTest). Other cases are small
  * invented apps written to a temporary folder.
  */
 
