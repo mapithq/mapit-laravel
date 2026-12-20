@@ -216,7 +216,9 @@ final class InertiaExtractor implements Extractor
         $lines = array_values(array_unique([$element->line, ...$element->lines]));
         sort($lines);
         $evidence = array_map(fn (int $line): Evidence => $this->evidence($files, $file, $line), $lines);
-        $target = $this->path($element->target);
+        // A literal with no leading `/` is read from the page's own address; the resolver does that (ADR 0034).
+        $relative = $element->targetKind === ScriptCall::LITERAL && $this->isRelative($element->target);
+        $target = $relative ? '/'.trim(preg_split('/[?#]/', $element->target, 2)[0], '/') : $this->path($element->target);
         // A file in public/ (ADR 0041). `//host/a.js` is another site's address, not a path of this app.
         $static = StaticFiles::of($files);
         $asset = $element->targetKind === ScriptCall::LITERAL && $target !== null
@@ -244,7 +246,9 @@ final class InertiaExtractor implements Extractor
                 array_filter(['uri' => $target, 'method' => $element->method === 'GET' ? null : $element->method, 'asset' => $asset]),
                 Confidence::Certain, $evidence,
             ));
-            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $asset ? [...$meta, 'asset' => true] : $meta));
+            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [
+                ...$meta, ...($asset ? ['asset' => true] : []), ...($relative ? ['href' => $element->target, 'relative' => true] : []),
+            ]));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
             $value = substr($element->target, strpos($element->target, ':') + 1);
@@ -275,6 +279,12 @@ final class InertiaExtractor implements Extractor
                 }
             }
         }
+    }
+
+    /** Whether a browser reads the target from the page's address: not a root path, only a query, or empty. */
+    private function isRelative(string $target): bool
+    {
+        return $target !== '' && ! in_array($target[0], ['/', '\\', '?', '#'], true);
     }
 
     /** The URL path of a literal or pattern target: no query, no fragment, no trailing slash, and it has to start with `/`. */

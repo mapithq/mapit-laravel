@@ -1,4 +1,4 @@
-# `inertia-links` fixture: expected links of a Vue page (ground truth)
+# `inertia-links` fixture: expected links of Vue, React and Svelte pages (ground truth)
 
 Hand-written from the fixture files. The app is `shop`; `/orders` renders `Orders/Index`.
 
@@ -27,3 +27,32 @@ A route with the same URI wins (`/reports/orders.csv`). A path that is neither s
 | `ui_element:inertia::Orders/Index:link:GET:/reports/orders.csv` | `navigates_to` | `route:GET:/reports/orders.csv` |
 | `ui_element:inertia::Orders/Index:link:GET:/orders` | `navigates_to` | `route:GET:/orders` |
 | `ui_element:inertia::Orders/Index:link:GET:/suppliers` | `navigates_to` | `route:?:/suppliers` |
+
+## Relative links
+
+A literal target without a leading `/` is resolved against the routes that render the page, or a page that
+includes it (ADR 0034). `<Link>`, `<Form>` and `use:inertia={{ href }}` are rewritten by Inertia, and some
+versions send a bare `settings` on a nested page elsewhere, so they are `certain` only for `./x` without `..`
+or when every base is at the root. `router.*` and `<a use:inertia>` resolve as a browser does.
+
+`AppLayout` is used by `/admin/users` and `/users`: one edge to each place. `Panel4` sits four includes deep, so no route
+is known for it (R11).
+`missing` names no route. A pattern that starts with a hole (`${base}/edit`) has no edge.
+
+| element (without `ui_element:inertia::`) | to | confidence | via |
+|---|---|---|---|
+| `Admin/Users:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Users:link:GET:./settings?tab=team` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Users:link:GET:../settings` | `route:GET:/settings` | certain | relative |
+| `Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | certain | relative |
+| `Admin/Users:link:GET:missing` | `route:?:/missing` | inferred | |
+| `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
+| `Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
+| `@/Components/Panel4.vue:link:GET:settings` | `route:GET:/settings` | inferred | assumed-root |
+| `Admin/Products:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Products:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Stock:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Stock:link:GET:settings~2` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Stock:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
