@@ -20,6 +20,8 @@ Precision over recall. Element ids do not change. `schema_version` stays 1.
 - `TargetParser` gives such a literal the target kind `asset` (the value is the path, as for a URI).
 - `BladeExtractor` keeps the element with the id it had, writes `meta.target_kind: asset` and `meta.file`
   (`public/<path>`, only when the file exists), and a `navigates_to` edge to the placeholder with `meta.asset: true`.
+- `InertiaExtractor` does the same for a literal target of a link, form or button in a Vue, React or Svelte component
+  (a path that starts with `/`, not `//`), with the same element, edge and placeholder meta.
 - A route wins. The extractor does not know the routes, so the Resolver decides: when a route has the URI, the edge is
   kept as for any link; otherwise the edge and the placeholder are dropped, with no `unresolved` entry. The doctor then
   sees nothing. A placeholder that something else also points at (a controller `redirect()`) is kept.

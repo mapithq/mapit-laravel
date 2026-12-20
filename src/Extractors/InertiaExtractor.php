@@ -26,6 +26,7 @@ use Mapit\Resolve\PageBases;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\StaticFiles;
 
 /**
  * The Inertia layer (ADR 0025). The server side is read where it already is: `Route::inertia()`
@@ -215,12 +216,18 @@ final class InertiaExtractor implements Extractor
         $lines = array_values(array_unique([$element->line, ...$element->lines]));
         sort($lines);
         $evidence = array_map(fn (int $line): Evidence => $this->evidence($files, $file, $line), $lines);
+        $target = $this->path($element->target);
+        // A file in public/ (ADR 0041). `//host/a.js` is another site's address, not a path of this app.
+        $static = StaticFiles::of($files);
+        $asset = $element->targetKind === ScriptCall::LITERAL && $target !== null
+            && ! str_starts_with($target, '//') && $static->isAsset($target);
 
         $graph->addNode(new Node(
             $id, NodeType::UiElement, $element->label, $file, $element->line,
             array_filter([
                 'page' => $component, 'client' => $page->meta['client'] ?? null, 'kind' => $element->kind, 'method' => $element->method,
-                'target' => $element->target, 'target_kind' => $element->targetKind, 'visible_if' => $visible,
+                'target' => $element->target, 'target_kind' => $asset ? 'asset' : $element->targetKind, 'visible_if' => $visible,
+                'path' => $asset ? $target : null, 'file' => $asset ? $static->file($target) : null,
                 'method_guessed' => $element->methodGuessed ? true : null,
             ], static fn ($value): bool => $value !== null && $value !== ''),
             Confidence::Certain, $evidence,
@@ -229,15 +236,15 @@ final class InertiaExtractor implements Extractor
 
         $type = $element->kind === 'form' || $element->method !== 'GET' ? EdgeType::SubmitsTo : EdgeType::NavigatesTo;
         $meta = $element->only === [] ? [] : ['only' => $element->only];
-        $target = $this->path($element->target);
         if ($element->targetKind === ScriptCall::LITERAL && $target !== null) {
             $route = $element->method === 'GET' ? "route:?:{$target}" : "route:?:{$element->method}:{$target}";
+            // `asset`: the resolver drops the edge and this placeholder when no route has the URI.
             $graph->addNode(new Node(
                 $route, NodeType::Route, $target, null, null,
-                array_filter(['uri' => $target, 'method' => $element->method === 'GET' ? null : $element->method]),
+                array_filter(['uri' => $target, 'method' => $element->method === 'GET' ? null : $element->method, 'asset' => $asset]),
                 Confidence::Certain, $evidence,
             ));
-            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $meta));
+            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $asset ? [...$meta, 'asset' => true] : $meta));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
             $value = substr($element->target, strpos($element->target, ':') + 1);
