@@ -88,10 +88,10 @@ it('leaves no route, unresolved entry or doctor line for a static file', functio
 it('links every relative href exactly as the ground truth says', function () {
     // A Windows checkout has CRLF line endings.
     $expected = str_replace("\r\n", "\n", file_get_contents(INERTIA_LINKS_FIXTURE.'/EXPECTED.md'));
-    preg_match_all('/^\| `((?!ui_element)[^`]+:[A-Z]+:[^`]+)` \| `([^`]+)` \| (certain|inferred) \|(.*)\|$/m', $expected, $rows, PREG_SET_ORDER);
+    preg_match_all('/^\| `(ui_element:(?![^`]*Orders\/Index:)[^`]+)` \| `([^`]+)` \| (certain|inferred) \|(.*)\|$/m', $expected, $rows, PREG_SET_ORDER);
     $want = [];
     foreach ($rows as [, $from, $to, $confidence, $via]) {
-        $want[] = trim("ui_element:inertia::{$from} {$to} {$confidence} ".trim($via));
+        $want[] = trim("{$from} {$to} {$confidence} ".trim($via));
     }
     $got = [];
     foreach (scanInertiaLinks()->graph->edges() as $edge) {

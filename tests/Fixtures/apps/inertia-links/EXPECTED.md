@@ -20,14 +20,6 @@ A route with the same URI wins (`/reports/orders.csv`). A path that is neither s
 | `ui_element:inertia::Orders/Index:link:GET:/orders` | `literal` | |
 | `ui_element:inertia::Orders/Index:link:GET:/suppliers` | `literal` | |
 
-## Edges from the elements
-
-| from | type | to |
-|---|---|---|
-| `ui_element:inertia::Orders/Index:link:GET:/reports/orders.csv` | `navigates_to` | `route:GET:/reports/orders.csv` |
-| `ui_element:inertia::Orders/Index:link:GET:/orders` | `navigates_to` | `route:GET:/orders` |
-| `ui_element:inertia::Orders/Index:link:GET:/suppliers` | `navigates_to` | `route:?:/suppliers` |
-
 ## Relative links
 
 A literal target without a leading `/` is resolved against the routes that render the page, or a page that
@@ -39,21 +31,33 @@ or when every base is at the root. `router.*` and `<a use:inertia>` resolve as a
 is known for it (R11).
 `missing` names no route. A pattern that starts with a hole (`${base}/edit`) has no edge.
 
-| element (without `ui_element:inertia::`) | to | confidence | via |
+## Edges
+
+### `navigates_to`
+
+| from | to | confidence | via |
 |---|---|---|---|
-| `Admin/Users:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
-| `Admin/Users:link:GET:./settings?tab=team` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Users:link:GET:../settings` | `route:GET:/settings` | inferred | relative |
-| `Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | inferred | relative |
-| `Admin/Users:link:GET:missing` | `route:?:/missing` | inferred | |
-| `Admin/Users:link:GET:reports/{}` | `route:GET:/admin/reports/{report}` | inferred | url-pattern |
-| `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
-| `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
-| `Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
-| `@/Components/Panel4.vue:link:GET:settings` | `route:GET:/settings` | inferred | assumed-root |
-| `Admin/Products:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
-| `Admin/Products:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Stock:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
-| `Admin/Stock:link:GET:settings~2` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Stock:button:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `ui_element:inertia::Orders/Index:link:GET:/reports/orders.csv` | `route:GET:/reports/orders.csv` | certain |  |
+| `ui_element:inertia::Orders/Index:link:GET:/orders` | `route:GET:/orders` | certain |  |
+| `ui_element:inertia::Orders/Index:link:GET:/suppliers` | `route:?:/suppliers` | inferred |  |
+| `ui_element:inertia::Admin/Users:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `ui_element:inertia::Admin/Users:link:GET:./settings?tab=team` | `route:GET:/admin/settings` | certain | relative |
+| `ui_element:inertia::Admin/Users:link:GET:../settings` | `route:GET:/settings` | inferred | relative |
+| `ui_element:inertia::Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `ui_element:inertia::Admin/Users:link:GET:missing` | `route:?:/missing` | inferred |  |
+| `ui_element:inertia::Admin/Users:link:GET:reports/{}` | `route:GET:/admin/reports/{report}` | inferred | url-pattern |
+| `ui_element:inertia::@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `ui_element:inertia::@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
+| `ui_element:inertia::Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
+| `ui_element:inertia::@/Components/Panel4.vue:link:GET:settings` | `route:GET:/settings` | inferred | assumed-root |
+| `ui_element:inertia::Admin/Products:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `ui_element:inertia::Admin/Products:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `ui_element:inertia::Admin/Stock:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+| `ui_element:inertia::Admin/Stock:link:GET:settings~2` | `route:GET:/admin/settings` | certain | relative |
+| `ui_element:inertia::Admin/Stock:button:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
+
+### `submits_to`
+
+| from | to | confidence | via |
+|---|---|---|---|
+| `ui_element:inertia::Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | inferred | relative |

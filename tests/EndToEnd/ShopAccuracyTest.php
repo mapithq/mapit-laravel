@@ -53,6 +53,25 @@ function inertiaReactAccuracy(): string
     return inertiaClientAccuracy('inertia-react', 'React', 'Node parser see [ADR 0026](decisions/0026-inertia-client-parsing.md).');
 }
 
+/** The links of client components that name a file or are relative: only what the elements reach. */
+function inertiaLinksAccuracy(): string
+{
+    $root = __DIR__.'/../Fixtures/apps/inertia-links';
+    $report = AccuracyReport::compare(
+        ExpectedGraph::fromFile($root.'/EXPECTED.md'),
+        Scanner::staticOnly()->scan($root)->graph,
+    );
+
+    return $report->section(
+        'Accuracy on the `inertia-links` fixture',
+        "The links of Vue, React and Svelte pages that name a file or are relative, compared with\n"
+        ."[EXPECTED.md](../tests/Fixtures/apps/inertia-links/EXPECTED.md). Only the edges from elements to routes\n"
+        .'are scored.',
+        ['navigates_to', 'submits_to'],
+        [],
+    );
+}
+
 it('reads every expected edge and node from EXPECTED.md', function () {
     $report = shopAccuracy();
 
@@ -70,7 +89,7 @@ it('emits no edge or node the ground truth does not have', function () {
 });
 
 it('keeps docs/accuracy.md current', function () {
-    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy();
+    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy().inertiaLinksAccuracy();
     fwrite(STDOUT, "\n".$markdown);
 
     if (getenv('MAPIT_UPDATE_ACCURACY')) {
