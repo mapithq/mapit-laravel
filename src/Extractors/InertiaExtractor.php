@@ -143,7 +143,10 @@ final class InertiaExtractor implements Extractor
             }
 
             $seen = [];
-            foreach ($analysis->elements as $element) {
+            // Anchors are numbered after the other elements of the file, so reading them changes no id.
+            $elements = [...array_filter($analysis->elements, static fn (ClientElement $e): bool => $e->anchor === null),
+                ...array_filter($analysis->elements, static fn (ClientElement $e): bool => $e->anchor !== null)];
+            foreach ($elements as $element) {
                 $key = "{$element->kind}:{$element->method}:{$element->target}";
                 $seen[$key] = ($seen[$key] ?? 0) + 1;
                 $id = "ui_element:inertia::{$owner['name']}:{$key}".($seen[$key] > 1 ? "~{$seen[$key]}" : '');
