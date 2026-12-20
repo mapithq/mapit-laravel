@@ -26,6 +26,9 @@ const EDGE_TEXT = {
   requests_external: 'calls external service', registers: 'registers', manages: 'manages', triggers: 'triggers',
 };
 const edgeName = type => EDGE_TEXT[type] || type;
+/* A page that brings in a Livewire component's view embeds it: the edge is `includes`, with the directive. */
+const isEmbed = e => e.type === 'includes' && e.meta.directive === 'livewire';
+const edgeText = e => isEmbed(e) ? 'embeds' : edgeName(e.type);
 /* Meta keys a person can use, by name. Any other key is shown under "Advanced". */
 const META_TEXT = {
   client: 'Front end', component: 'Component', kind: 'Kind', props: 'Props', visible_if: 'Shown when', method: 'Method',
@@ -43,6 +46,11 @@ const out = new Map(), inc = new Map();
 const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
 for (const e of data.edges) { push(out, e.from, e); push(inc, e.to, e); }
 
+const livewireViews = new Set(data.edges.filter(isEmbed).map(e => e.to));
+/* Buttons that only JavaScript handles lead nowhere: they stay off the map until asked for (ADR 0039). */
+const isScriptButton = id => nodes.get(id).meta.handler === 'script';
+const scriptButtons = data.nodes.filter(n => n.meta.handler === 'script').length;
+
 /* A page that is really a part of other pages: a layout or component, or a view that others include and no route or controller renders. */
 const renderedIds = new Set(data.edges.filter(e => e.type === 'renders').map(e => e.to));
 const includedBy = new Map();
@@ -52,11 +60,12 @@ const SHARED = 3;
 const sharedCount = id => includedBy.has(id) ? includedBy.get(id).size : 0;
 const isSharedPart = id => isPart(nodes.get(id)) && sharedCount(id) >= SHARED;
 
-const state = { hidden: new Set(), certainOnly: false, selected: null, depth: 2, trace: null, impact: null, drawAnyway: null, role: '' };
+const state = { hidden: new Set(), certainOnly: false, selected: null, depth: 2, trace: null, impact: null, drawAnyway: null, role: '', scripts: false };
 let dimmed = new Set();
 const dim = id => dimmed.has(id) ? 'dimmed ' : '';
 const usable = e => !state.certainOnly || e.confidence === 'certain';
-const shown = id => !state.hidden.has(nodes.get(id).type);
+const wanted = id => state.scripts || !isScriptButton(id);
+const shown = id => !state.hidden.has(nodes.get(id).type) && wanted(id);
 
 /* ---------- DOM helpers (graph text only ever goes through textContent) ---------- */
 function el(tag, attrs, ...children) {
@@ -107,6 +116,8 @@ function rawChildren(step) {
 function children(step, skipped = new Set()) {
   const result = [], keys = new Set();
   for (const child of rawChildren(step)) {
+    // Unlike a hidden type, a hidden script button is not skipped over: its guards are its own, not the page's.
+    if (!wanted(child.id)) continue;
     let found = [child];
     if (!shown(child.id)) {
       if (skipped.has(keyOf(child))) continue;
@@ -272,11 +283,13 @@ function clientBadge(n) {
   return `‹${CLIENTS[n.meta.client] || n.meta.client}${n.meta.kind ? ' ' + n.meta.kind : ''}›`;
 }
 
+const livewireBadge = id => livewireViews.has(id) ? '‹Livewire›' : '';
+
 function badges(id) {
   const names = (out.get(id) || []).filter(e => e.type === 'protected_by' && usable(e) && shown(e.to))
     .sort((a, b) => (a.meta.position || 0) - (b.meta.position || 0)).map(e => `[${nodes.get(e.to).label}]`);
   const shared = isSharedPart(id) ? `shared by ${sharedCount(id)} pages` : '';
-  return [clientBadge(nodes.get(id)), shared, ...new Set(names)].filter(Boolean).join(' ');
+  return [clientBadge(nodes.get(id)), livewireBadge(id), shared, ...new Set(names)].filter(Boolean).join(' ');
 }
 
 function neighborhood(id) {
@@ -315,7 +328,7 @@ function renderHub(around) {
     for (const [id, edges] of around) {
       const n = nodes.get(id);
       if (query && !score(query, `${n.label} ${n.type}`)) continue;
-      push(groups, groupOf(n), { n, types: [...new Set(edges.map(e => edgeName(e.type)))].join(', ') });
+      push(groups, groupOf(n), { n, types: [...new Set(edges.map(edgeText))].join(', ') });
     }
     list.replaceChildren(...[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([name, items]) => el('details', { open: '' },
       el('summary', {}, `${name} (${items.length})`),
@@ -357,7 +370,7 @@ function renderGraph() {
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
   cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
-  cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
+  cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
   cy.style(graphStyle());
   cy.resize();
   const root = state.impact ? state.impact.target : state.trace && state.trace[0].id;
@@ -396,7 +409,7 @@ function renderSteps() {
     el('ol', {}, state.trace.map(s => {
       const n = nodes.get(s.id);
       return el('li', { style: `padding-inline-start:${s.level * 16}px` },
-        s.edge ? el('span', { class: 'edge-type' }, `${edgeName(s.edge.type)}${s.method && n.type !== 'controller_action' ? ' ' + s.method + '()' : ''}${s.edge.confidence === 'inferred' ? ' (inferred)' : ''} → `) : null,
+        s.edge ? el('span', { class: 'edge-type' }, `${edgeText(s.edge)}${s.method && n.type !== 'controller_action' ? ' ' + s.method + '()' : ''}${s.edge.confidence === 'inferred' ? ' (inferred)' : ''} → `) : null,
         dot(n.type), ' ', el('button', { type: 'button', class: 'link ' + dim(s.id), onclick: () => showDetail(s.id) }, label(n)), ' ',
         s.edge ? location_(s.edge.evidence[0]) : location_(n));
     })));
@@ -441,7 +454,7 @@ function impactOf(target) {
     const type = nodes.get(state.id).type;
     if (state.edge) edges.add(state.edge);
     if (type === 'page') {
-      pageEntry(state.id).reason = !state.edge ? 'is the target' : state.edge.type === 'includes' ? 'includes ' + nodes.get(state.edge.to).label : null;
+      pageEntry(state.id).reason = !state.edge ? 'is the target' : state.edge.type === 'includes' ? (isEmbed(state.edge) ? 'embeds ' : 'includes ') + nodes.get(state.edge.to).label : null;
     } else if (type === 'ui_element') {
       elements++;
       for (const e of inc.get(state.id) || []) {
@@ -485,7 +498,7 @@ function chainOf(state) {
   const parts = [];
   for (let s = state; s.parent; s = s.parent) {
     const e = s.edge;
-    parts.push(el('span', { class: 'edge-type', title: e.type }, ` → ${edgeName(e.type)}${e.type === 'calls' && e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.confidence === 'inferred' ? ' (inferred)' : ''} `),
+    parts.push(el('span', { class: 'edge-type', title: e.type }, ` → ${edgeText(e)}${e.type === 'calls' && e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.confidence === 'inferred' ? ' (inferred)' : ''} `),
       nodeLinkHere(s.parent.id), ' ', location_(e.evidence[0]));
   }
   return el('div', { class: 'chain' }, parts);
@@ -580,7 +593,7 @@ function metaSections(n) {
 function connections(title, edges, end, collapsed) {
   if (!edges.length) return [];
   const list = el('ul', {}, edges.map(e => el('li', {},
-    el('span', { class: 'edge-type', title: e.type }, `${edgeName(e.type)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + e.meta.via : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
+    el('span', { class: 'edge-type', title: e.type }, `${edgeText(e)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + e.meta.via : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
     nodeLink(e[end]), ' ', location_(e.evidence[0]))));
   return collapsed ? [el('details', {}, el('summary', {}, `${title} (${edges.length})`), list)] : section(`${title} (${edges.length})`, list);
 }
@@ -590,7 +603,7 @@ function showDetail(id) {
   if (!id) { box.replaceChildren(el('p', { class: 'muted' }, 'Nothing selected.')); return; }
   const n = nodes.get(id);
   box.replaceChildren(...[
-    el('div', { class: 'muted' }, dot(n.type), ` ${n.type} · ${n.confidence}`, clientBadge(n) ? ` · ${clientBadge(n)}` : ''),
+    el('div', { class: 'muted' }, dot(n.type), ` ${n.type} · ${n.confidence}`, clientBadge(n) ? ` · ${clientBadge(n)}` : '', livewireBadge(id) ? ` · ${livewireBadge(id)}` : ''),
     el('h2', {}, label(n)),
     el('button', { type: 'button', onclick: () => { if (state.selected === id) showImpact(); else { state.wantImpact = id; select(id); } } }, 'What depends on this?'),
     el('details', { class: 'advanced' }, el('summary', {}, 'Technical id'), el('code', {}, n.id), ' ', el('button', { type: 'button', onclick: () => { try { navigator.clipboard.writeText(n.id); } catch { /* clipboard may be blocked */ } } }, 'Copy')),
@@ -598,7 +611,7 @@ function showDetail(id) {
     el('p', {}, n.file ? [location_(n), ' ', el('a', { href: editorUrl(n.file, n.line) }, 'Open in editor')] : el('span', { class: 'muted' }, 'No source file (vendor, framework or unresolved).')),
     ...metaSections(n),
     ...section('Evidence', n.evidence.map(ev => el('div', {}, location_(ev), el('span', { class: 'edge-type' }, ' ' + ev.extractor), el('pre', {}, el('code', {}, ev.snippet))))),
-    ...connections('Links out', (out.get(id) || []).filter(e => usable(e) && e.type !== 'protected_by'), 'to'),
+    ...connections('Links out', (out.get(id) || []).filter(e => usable(e) && e.type !== 'protected_by' && wanted(e.to)), 'to'),
     ...connections('Protects', (inc.get(id) || []).filter(e => usable(e) && e.type === 'protected_by'), 'from', true),
     ...connections('Links in', (inc.get(id) || []).filter(e => usable(e) && e.type !== 'protected_by'), 'from'),
   ].filter(Boolean));
@@ -696,6 +709,13 @@ $('filters').append(...present.map(type => el('button', {
   },
 }, dot(type), `${type} ${data.nodes.filter(n => n.type === type).length}`)));
 
+if (scriptButtons) {
+  $('script-pick').hidden = false;
+  $('script-count').textContent = `(${scriptButtons})`;
+  // A browser may restore the box on reload.
+  state.scripts = $('scripts').checked;
+}
+$('scripts').addEventListener('change', e => { state.scripts = e.target.checked; refresh(); });
 $('certain').addEventListener('change', e => { state.certainOnly = e.target.checked; refresh(); });
 $('depth').addEventListener('input', e => {
   state.depth = Number(e.target.value);

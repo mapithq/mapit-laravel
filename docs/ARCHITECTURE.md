@@ -313,6 +313,9 @@ from the rules `HtmlWriter` embeds ([ADR 0033](decisions/0033-impact.md)).
 `viewer.js` has one trace engine, following [graph-schema.md](graph-schema.md)
 section 9, used by both the tree and the Trace button. The centre graph shows the
 neighborhood of the selection (depth 1–4), or the traced chain. Middleware is a
-badge on what it protects unless a middleware node is selected. An Inertia page carries a `‹Vue 3›` / `‹React›` / `‹Svelte›` badge (plus `layout` or `component` for the nodes ADR 0027 adds). Above 40 direct
+badge on what it protects unless a middleware node is selected. Script buttons (`meta.handler: script`)
+are left out until the **Script buttons** box is ticked; they are dropped, not skipped over like a hidden
+node type, so their guards do not move onto the page (the impact list keeps them). An `includes` edge with
+`meta.directive: livewire` reads "embeds" and badges its view `‹Livewire›`. An Inertia page carries a `‹Vue 3›` / `‹React›` / `‹Svelte›` badge (plus `layout` or `component` for the nodes ADR 0027 adds). Above 40 direct
 neighbors the selection is listed (by node type and route prefix) instead of drawn,
 and busy nodes further out are not fanned out.
