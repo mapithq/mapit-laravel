@@ -103,7 +103,7 @@ it('links every relative href exactly as the ground truth says', function () {
     sort($want);
     sort($got);
 
-    expect($rows)->toHaveCount(15)
+    expect($rows)->toHaveCount(16)
         ->and($got)->toBe($want);
 });
 
@@ -116,5 +116,6 @@ it('says what a relative link was resolved against, and keeps its mark out of th
     $users = 'ui_element:inertia::Admin/Users:link:GET:';
 
     expect($edges["{$users}settings"]['route:GET:/admin/settings'])->toMatchArray(['href' => 'settings', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
+        ->and($edges["{$users}reports/{}"]['route:GET:/admin/reports/{report}'])->toMatchArray(['href' => 'reports/{}', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
         ->and($edges)->not->toHaveKey("{$users}{}/edit");
 });

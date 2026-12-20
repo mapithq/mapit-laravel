@@ -26,6 +26,7 @@ use Mapit\Resolve\PageBases;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\RelativeUrl;
 use Mapit\Support\StaticFiles;
 
 /**
@@ -124,7 +125,7 @@ final class InertiaExtractor implements Extractor
         }
 
         // Every include is known by now, so a link can be asked on the domains of its page.
-        $bases = new PageBases($graph->nodes(), $graph->edges());
+        $bases = new PageBases($graph->nodes(), $graph->edges(), $files);
 
         foreach ($owners as $file => $owner) {
             $analysis = $this->analyze($files, $file);
@@ -271,6 +272,16 @@ final class InertiaExtractor implements Extractor
             if (count($targets) === 1) {
                 $graph->addEdge(new Edge($id, array_key_first($targets), $type, Confidence::Inferred, $evidence, [...$meta, 'via' => 'url-pattern']));
             }
+        } elseif ($element->targetKind === ScriptCall::PATTERN && $this->isRelative($element->target) && ! str_starts_with($element->target, '{}')) {
+            // A pattern that starts with a hole is skipped: the hole may be a whole URL.
+            $targets = $this->relativeMatches($page->id, $element->method, $element->target, $routes, $bases);
+            if (count($targets) === 1) {
+                $base = reset($targets);
+                $graph->addEdge(new Edge($id, (string) array_key_first($targets), $type, Confidence::Inferred, $evidence, [
+                    ...$meta, 'href' => $element->target, 'relative' => true,
+                    ...($base === null ? ['via' => 'assumed-root'] : ['via' => 'url-pattern', 'base_route' => $base]),
+                ]));
+            }
         }
 
         // A condition reads `auth.can.update` as `$page.props.auth.can.update`, `props.auth.can.update`
@@ -282,6 +293,33 @@ final class InertiaExtractor implements Extractor
                 }
             }
         }
+    }
+
+    /**
+     * The routes a relative pattern fits, resolved against each route that serves the page; with none, against `/`.
+     * None for a document with a `<base href>`, which Mapit does not model.
+     *
+     * @return array<string, string|null> route id => the route it was resolved against
+     */
+    private function relativeMatches(string $page, string $method, string $pattern, RouteMatcher $routes, PageBases $bases): array
+    {
+        if ($bases->hasBaseTag($page)) {
+            return [];
+        }
+
+        $found = [];
+        foreach ($bases->of($page) ?: [['route' => null, 'uri' => '/', 'domain' => null]] as $base) {
+            if ($base['uri'] === null) {
+                continue; // a prefix that cannot be read gives no base
+            }
+            $path = RelativeUrl::resolve($base['uri'], $pattern);
+            $ids = $routes->matching($method, static fn (string $uri): bool => RoutePattern::matches($path, $uri));
+            foreach (array_keys($routes->choose($ids, $base['domain'])->targets) as $id) {
+                $found[$id] ??= $base['route'];
+            }
+        }
+
+        return $found;
     }
 
     /** Whether a browser reads the target from the page's address: not a root path, only a query, or empty. */

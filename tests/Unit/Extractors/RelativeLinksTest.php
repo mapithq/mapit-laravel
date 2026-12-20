@@ -203,6 +203,7 @@ function inertiaRelative(object $test, string $url, string $markup, string $to):
         Route::inertia('{$url}', 'Page');
         Route::get('/settings', fn () => 'ok');
         Route::get('/admin/settings', fn () => 'ok');
+        Route::get('/admin/reports/{id}', fn () => 'ok');
         PHP, [
         'composer.json' => '{"require": {"laravel/framework": "^12.0", "inertiajs/inertia-laravel": "^2.0"}}',
         'package.json' => '{"dependencies": {"@inertiajs/vue3": "^2.0"}}',
@@ -226,4 +227,14 @@ it('is certain about a rewritten relative href only when every Inertia version a
     'parent, nested page' => ['/admin/users', '<Link href="../settings">S</Link>', 'route:GET:/settings', 'inferred relative'],
     'parent, page at the root' => ['/users', '<Link href="../settings">S</Link>', 'route:GET:/settings', 'certain relative'],
     'script visit' => ['/admin/users', '<button @click="router.visit(\'settings\')">S</button>', 'route:GET:/admin/settings', 'certain relative'],
+]);
+
+it('matches a relative pattern against the base of the page, and only when one route fits', function (string $url, string $markup, ?string $how) {
+    expect(inertiaRelative($this, $url, $markup, 'route:GET:/admin/reports/{id}'))->toBe($how);
+})->with([
+    'one route under the base' => ['/admin/users', '<Link :href="`reports/${id}`">R</Link>', 'inferred url-pattern'],
+    'parent of a nested page' => ['/admin/users/list', '<Link :href="`../reports/${id}`">R</Link>', 'inferred url-pattern'],
+    'no route under the base' => ['/users', '<Link :href="`reports/${id}`">R</Link>', null],
+    'a leading hole may be a whole URL' => ['/admin/users', '<Link :href="`${base}/${id}`">R</Link>', null],
+    'only a query' => ['/admin/users', '<Link :href="`?page=${id}`">R</Link>', null],
 ]);

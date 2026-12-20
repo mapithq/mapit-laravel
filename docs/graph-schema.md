@@ -395,7 +395,7 @@ A relative target in a Vue, React or Svelte component is resolved the same way (
 `<Link>`, `<Form>` or `use:inertia={{ href }}` on a nested page its edge is `inferred` unless the href starts with `./`
 and has no `..`: some Inertia versions send a bare `settings` elsewhere. A relative pattern (`` `orders/${id}` ``)
 keeps `via: url-pattern` and adds `href`, `relative` and `base_route` (`via: assumed-root` and no `base_route` when no
-route renders the page).
+route is known for the page).
 
 ## 7. Edge IDs
 

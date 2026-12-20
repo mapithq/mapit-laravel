@@ -47,6 +47,7 @@ is known for it (R11).
 | `Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
 | `Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | inferred | relative |
 | `Admin/Users:link:GET:missing` | `route:?:/missing` | inferred | |
+| `Admin/Users:link:GET:reports/{}` | `route:GET:/admin/reports/{report}` | inferred | url-pattern |
 | `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
 | `Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
