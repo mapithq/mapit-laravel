@@ -273,7 +273,9 @@ See [ADR 0011](decisions/0011-resolver-and-scanner.md).
 |---|---|
 | `Scanner` | Detects the stack, runs the extractors that support it (Route, Controller, FormRequest, Model, Migration, Blade, Policy, Event, Job, Notification, Schedule, in that order), then the resolver. Returns the graph and metadata; writes nothing. `forApplication()` reads the booted router, `staticOnly()` reads files only. |
 | `Resolve\RouteMatcher` | Which route a method, URI and host reach (ADR 0034). The Resolver, Inertia pattern links and `Route::redirect()` share it. |
-| `Resolve\Resolver` | Builds a new graph. Rewrites `route:?:` placeholders by route name, else by method and URI through `RouteMatcher`, one edge at a time; locates `page` nodes in `resources/views` (`.blade.php`, then `.php`); moves a class reference to the node that defines the class; removes edges with a missing endpoint. What it cannot link goes to `metadata.unresolved`. |
+| `Resolve\PageBases` | The routes that serve a page (`renders`, `handled_by`, `includes`): a link on it takes their domains and resolves a relative href against each (ADR 0034). Also finds `<base href>`. |
+| `Support\RelativeUrl` | A relative reference against a path, as a browser resolves it. Pure. |
+| `Resolve\Resolver` | Builds a new graph. Rewrites `route:?:` placeholders by route name, else by method and URI through `RouteMatcher`, one edge at a time and on the domains and bases of its page (`PageBases`); locates `page` nodes in `resources/views` (`.blade.php`, then `.php`); moves a class reference to the node that defines the class; removes edges with a missing endpoint. What it cannot link goes to `metadata.unresolved`. |
 | `Commands\ScanCommand` | Writes `storage/mapit/graph.json` (or `--output`), adds a `*` `.gitignore` to the default folder, and prints nodes per type, edges per type with certain/inferred counts, and the time taken. `--json` prints the stats as JSON instead. A directory or unwritable `--output` ends in one error line and a failure exit code. |
 
 ## Doctor (`src/Doctor`, `Commands\DoctorCommand`)
