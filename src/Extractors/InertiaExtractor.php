@@ -125,7 +125,7 @@ final class InertiaExtractor implements Extractor
         }
 
         // Every include is known by now, so a link can be asked on the domains of its page.
-        $bases = new PageBases($graph->nodes(), $graph->edges(), $files);
+        $bases = new PageBases($graph->nodes(), $graph->edges());
 
         foreach ($owners as $file => $owner) {
             $analysis = $this->analyze($files, $file);
@@ -287,6 +287,8 @@ final class InertiaExtractor implements Extractor
                 $graph->addEdge(new Edge($id, (string) array_key_first($targets), $type, Confidence::Inferred, $evidence, [
                     ...$meta, 'href' => $element->target, 'relative' => true,
                     ...($base === null ? ['via' => 'assumed-root'] : ['via' => 'url-pattern', 'base_route' => $base]),
+                    // Only for the resolver: a `<base href>` takes this edge away from an anchor.
+                    ...($element->anchor === 'href' ? ['anchor' => true] : []),
                 ]));
             }
         }
@@ -304,16 +306,11 @@ final class InertiaExtractor implements Extractor
 
     /**
      * The routes a relative pattern fits, resolved against each route that serves the page; with none, against `/`.
-     * None for a document with a `<base href>`, which Mapit does not model.
      *
      * @return array<string, string|null> route id => the route it was resolved against
      */
     private function relativeMatches(string $page, string $method, string $pattern, RouteMatcher $routes, PageBases $bases): array
     {
-        if ($bases->hasBaseTag($page)) {
-            return [];
-        }
-
         $found = [];
         foreach ($bases->of($page) ?: [['route' => null, 'uri' => '/', 'domain' => null]] as $base) {
             if ($base['uri'] === null) {

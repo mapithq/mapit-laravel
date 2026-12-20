@@ -44,6 +44,9 @@ final class PageBases
     /** @var array<string, true>|null pages of a document that has a `<base href>` */
     private ?array $based = null;
 
+    /** Whether a view that holds the Inertia root element is one of those; set with `$based`. */
+    private bool $inertiaBased = false;
+
     /**
      * @param  iterable<Node>  $nodes
      * @param  iterable<Edge>  $edges
@@ -142,7 +145,8 @@ final class PageBases
 
     /**
      * Whether the document a page is part of has a `<base href>`, which changes what a relative link
-     * means. Mapit does not model it.
+     * means. Mapit does not model it. An Inertia page is part of the root view (`@inertia`,
+     * `<x-inertia::app>`), and which root view renders it is not known, so one with a `<base href>` counts.
      */
     public function hasBaseTag(string $page): bool
     {
@@ -155,16 +159,32 @@ final class PageBases
                     }
                 }
             }
+            foreach (array_keys($this->based) as $member) {
+                $file = $this->views[$member] ?? null;
+                if ($file !== null && $this->rendersInertia($this->files->read($file))) {
+                    $this->inertiaBased = true;
+                }
+            }
         }
 
-        return isset($this->based[self::page($page)]);
+        return str_contains($page, 'inertia::') ? $this->inertiaBased : isset($this->based[self::page($page)]);
     }
 
     private function declaresBase(string $source): bool
     {
-        $markup = (string) preg_replace('/\{\{--.*?--\}\}|<!--.*?-->/s', '', $source);
+        return preg_match('/<base\s[^>]*(?<![\w-]):?href\s*=/i', $this->markup($source)) === 1;
+    }
 
-        return preg_match('/<base\s[^>]*(?<![\w-]):?href\s*=/i', $markup) === 1;
+    /** `@inertia` and `<x-inertia::app>`, not `@inertiaHead`. */
+    private function rendersInertia(string $source): bool
+    {
+        return preg_match('/(?<!@)@inertia(?!\w)|<x-inertia::app(?![\w.-])/', $this->markup($source)) === 1;
+    }
+
+    /** The source without its Blade and HTML comments. */
+    private function markup(string $source): string
+    {
+        return (string) preg_replace('/\{\{--.*?--\}\}|<!--.*?-->/s', '', $source);
     }
 
     /**
