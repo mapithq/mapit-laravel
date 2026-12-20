@@ -54,7 +54,8 @@ function relativeLinks(ScanResult $scan): array
 it('links the multi-domain fixture exactly as its ground truth says', function () {
     $scan = Scanner::staticOnly()->scan(__DIR__.'/../../Fixtures/apps/multi-domain');
 
-    $expected = file_get_contents(__DIR__.'/../../Fixtures/apps/multi-domain/EXPECTED.md');
+    // A Windows checkout has CRLF line endings.
+    $expected = str_replace("\r\n", "\n", file_get_contents(__DIR__.'/../../Fixtures/apps/multi-domain/EXPECTED.md'));
     preg_match('/^### `navigates_to`(.*?)^Why each row/ms', $expected, $section);
     preg_match_all('/^\| `(ui_element:[^`]+)` \| `([^`]+)` \| (certain|inferred) \| (.*) \|$/m', $section[1], $rows, PREG_SET_ORDER);
 
