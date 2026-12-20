@@ -336,5 +336,6 @@ it('takes `<base href>` of the Inertia root view from anchors only', function (s
     ],
     'no base' => ['<head>@inertiaHead</head><body>@inertia</body>', [], false],
     'a commented base' => ['<head>{{-- <base href="/app/"> --}}</head><body>@inertia</body>', [], false],
+    'only the head directive' => ['<head><base href="/app/">@inertiaHead</head>', [], false],
     'a base in another document' => ['<body>@inertia</body>', ['resources/views/mail.blade.php' => '<base href="/app/">'], false],
 ]);
