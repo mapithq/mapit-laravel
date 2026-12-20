@@ -3,6 +3,17 @@ import { Link, Form, router } from '@inertiajs/vue3'
 import AppLayout from '../../Layouts/AppLayout.vue'
 
 const props = defineProps(['id', 'base'])
+
+function save() {
+    router.post('settings')
+}
+
+function track() {
+    console.log('opened')
+}
+
+// A listener for every visit, not something a person clicks: no element (ADR 0027).
+router.on('before', () => router.post('/admin/settings'))
 </script>
 
 <template>
@@ -17,5 +28,10 @@ const props = defineProps(['id', 'base'])
         <Link href="missing">Missing</Link>
         <Link :href="`reports/${id}`">Report</Link>
         <Link :href="`${base}/edit`">Edit</Link>
+        <a href="settings">Plain settings</a>
+        <a href="#" @click.prevent="save">Save settings</a>
+        <a href="/admin/settings" @click="track">Tracked settings</a>
+        <a href="/admin/settings" @click.prevent>Not followed</a>
+        <a href="https://example.com/docs">Docs</a>
     </AppLayout>
 </template>

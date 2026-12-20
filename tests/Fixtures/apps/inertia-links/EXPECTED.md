@@ -31,6 +31,14 @@ or when every base is at the root. `router.*` and `<a use:inertia>` resolve as a
 is known for it (R11).
 `missing` names no route. A pattern that starts with a hole (`${base}/edit`) has no edge.
 
+## Plain anchors
+
+A plain `<a>` loads the whole page, so it resolves as a browser does: `settings` on `/admin/users` is `/admin/settings`,
+`certain`. A click handler that cancels the click replaces the href with the visit it makes (`Save settings`). One that
+does not cancel it, or is not followed, leaves the href `inferred` (`Tracked settings`). An anchor whose click is only
+cancelled (`Not followed`), an external one and `router.on()` give nothing. `/login` on a page of the admin domain
+has a plain route and a domain route: both, `inferred` (ADR 0034).
+
 ## Edges
 
 ### `navigates_to`
@@ -46,6 +54,10 @@ is known for it (R11).
 | `ui_element:inertia::Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
 | `ui_element:inertia::Admin/Users:link:GET:missing` | `route:?:/missing` | inferred |  |
 | `ui_element:inertia::Admin/Users:link:GET:reports/{}` | `route:GET:/admin/reports/{report}` | inferred | url-pattern |
+| `ui_element:inertia::Admin/Users:link:GET:settings~2` | `route:GET:/admin/settings` | certain | relative |
+| `ui_element:inertia::Admin/Users:link:GET:/admin/settings` | `route:GET:/admin/settings` | inferred |  |
+| `ui_element:inertia::Admin/Panel:link:GET:/login` | `route:GET:/login` | inferred |  |
+| `ui_element:inertia::Admin/Panel:link:GET:/login` | `route:GET:admin.shop.example.test/login` | inferred | domain-match |
 | `ui_element:inertia::@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `ui_element:inertia::@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
 | `ui_element:inertia::Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
@@ -61,3 +73,4 @@ is known for it (R11).
 | from | to | confidence | via |
 |---|---|---|---|
 | `ui_element:inertia::Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | inferred | relative |
+| `ui_element:inertia::Admin/Users:link:POST:settings` | `route:POST:/admin/settings` | certain | relative |

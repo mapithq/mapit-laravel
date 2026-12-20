@@ -53,7 +53,7 @@ function inertiaReactAccuracy(): string
     return inertiaClientAccuracy('inertia-react', 'React', 'Node parser see [ADR 0026](decisions/0026-inertia-client-parsing.md).');
 }
 
-/** The links of client components that name a file or are relative: only what the elements reach. */
+/** The links of client components that name a file, are relative or are plain anchors: only what the elements reach. */
 function inertiaLinksAccuracy(): string
 {
     $root = __DIR__.'/../Fixtures/apps/inertia-links';
@@ -64,7 +64,7 @@ function inertiaLinksAccuracy(): string
 
     return $report->section(
         'Accuracy on the `inertia-links` fixture',
-        "The links of Vue, React and Svelte pages that name a file or are relative, compared with\n"
+        "The links of Vue, React and Svelte pages that name a file, are relative or are plain anchors, compared with\n"
         ."[EXPECTED.md](../tests/Fixtures/apps/inertia-links/EXPECTED.md). Only the edges from elements to routes\n"
         .'are scored.',
         ['navigates_to', 'submits_to'],
