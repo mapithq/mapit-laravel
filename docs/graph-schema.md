@@ -318,10 +318,7 @@ work as in any view. `component` is a reserved view namespace here.
 ### Domains, prefixes and relative links
 
 Specified by [ADR 0034](decisions/0034-domains-and-relative-links.md). All keys are optional and
-added, so `schema_version` stays 1. **Status:** written are the route keys (`domain_source`,
-`domain_params`, `prefix_source`, `uri_unreadable`), `href` on the edge of a full URL to the app, `via`
-`domain-match` and `any-domain`, and `domain` on placeholders and `unresolved` targets. `relative`,
-`base_route`, `base`, `href` on other links and `via` `relative` and `assumed-root` are not written yet.
+added, so `schema_version` stays 1.
 
 **Matching a URL to a route.** A route with no domain answers on any host. A route with a domain is a
 candidate only when the host fits it (the same literal, or a `{param}` pattern); an `env()` or `config()`
@@ -330,12 +327,15 @@ one domain, those written with the same names as the URL are preferred. The host
 for a full URL and for a `Route::redirect()` inside a domain group. When it is unknown, a lone route with a
 domain gives an `inferred` edge (`via: any-domain`), and several candidates of which any has a domain give
 none. When it is known and a route with a domain fits beside another route, both edges are `inferred` (up to
-three). A redirect inside a `{param}` domain also reaches the routes of the literal domains it covers,
+three). The host of a root path on a page is the domain of each route that serves the page (the routes that
+render it, or a page that includes it, at most three levels up); the link is `certain` only when all of them
+give the same routes. A redirect inside a `{param}` domain also reaches the routes of the literal domains it covers,
 `inferred`. A full URL is a link inside the app when its host is `APP_URL`'s or fits a route domain (a
 pattern needs two literal labels, or ends in `.localhost` or `.test`). A `ui_element` that only a route
 domain makes one is numbered after the other elements of its view, so their ids do not change (a button
 that joined a form with `form=` comes after these, ADR 0039). When the
-branches of a ternary name one path on different hosts, the edge has no `href` and its host is unknown.
+branches of a ternary name one path on different hosts, or as a root and a relative link, the edge has no
+`href` and its host is unknown.
 
 A route whose domain is not a literal has it in its id as the source says it: `env(KEY)`,
 `config(key)`, else `?` (`route:GET:env(REPORTS_DOMAIN)/reports`), in static and in runtime mode.
@@ -372,7 +372,11 @@ link by route name that matches up to three such nodes of one definition (same f
 
 A relative link does not change the `ui_element` id or the placeholder id: `href="contact-us"` keeps
 `ui_element:v2.products:link:GET:/contact-us` and `route:?:/contact-us`. Its edge is resolved by the
-page it is on, so one element in a layout can have one edge per base.
+page it is on, so one element in a layout can have one edge per base. A relative `Route::redirect()`
+destination is resolved against the redirect's own route, with the same `href`, `relative` and `base_route`
+on its edge (`via` stays `redirect`). A page no route renders gives `via: assumed-root`, `inferred`. A route
+under an unreadable prefix gives no base. `unresolved[].target.reason` is `base-tag` when a `<base href>`
+in the document leaves the link unresolved.
 
 ## 7. Edge IDs
 

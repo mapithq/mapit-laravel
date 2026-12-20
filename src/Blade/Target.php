@@ -34,10 +34,12 @@ final readonly class Target
         public ?string $call = null,
         /** For `strip_leaves_space`: where the wrapper is declared, `app/helpers.php:12`. */
         public ?string $wrapperAt = null,
-        /** A full URL of the app, as written, and its host; both null otherwise. */
+        /** A full URL of the app or a relative link, as written; the host is that of a full URL. Both null otherwise. */
         public ?string $raw = null,
         public ?string $host = null,
         /** A full URL that is a link inside the app only because of a route domain, not `APP_URL`. */
         public bool $routed = false,
+        /** A link written without a leading `/`: the browser resolves it against the page it is on. */
+        public bool $relative = false,
     ) {}
 }
