@@ -265,6 +265,19 @@ A submit button or input outside any `<form>` with `form="x"` joins the form wit
 with no submit button inside stays a `form` element, labelled by the joined button; otherwise each joined button is one
 more `button` element, and its `~N` is numbered after the others.
 
+### Legacy components (ADR 0039 plan)
+
+`@component('view')` and `@componentFirst([...])` are `includes` edges with that `directive`. `@componentFirst` names
+only the views that exist, each `inferred`. `@component(Foo::class, …)` is a class component: the edge goes to what
+`render()` returns and has `component` (FQCN), as for `<x-foo>`.
+
+| `includes` meta | Notes |
+|---|---|
+| `passes` | sorted slot names (`@slot`) and literal string keys of the data array |
+| `in_loop` | `true`: the component is used inside `@foreach`, `@forelse` (not its `@empty` branch), `@for` or `@while` |
+
+Each is written only when every use of the edge agrees, so an edge that an `@include` or `<x-…>` also uses has neither.
+
 ### Livewire embeds (planned, ADR 0039)
 
 Not emitted yet. All additive; `schema_version` stays 1.
@@ -272,7 +285,6 @@ Not emitted yet. All additive; `schema_version` stays 1.
 | Where | Meta |
 |---|---|
 | `includes` edge of an embed or a full-page component | `directive: livewire`, `component` (FQCN), `name` (as written), `via` (`class`, `registered`, `namespace`, `legacy-namespace`) |
-| `includes` edge of a legacy component | `passes` (sorted slot names and literal data keys), `in_loop: true`; each only when every use of the edge agrees |
 | `triggers` edge | from a `livewire` element to `controller_action:<FQCN>@<method>` |
 | `ui_element` with a magic action (`$set`, `$toggle`, ...) | `livewire.magic: true` |
 | `metadata.unresolved[]` | `kind: livewire`, with the reason `dynamic`, `no-class` or `no-method` |
@@ -389,7 +401,7 @@ Use `from`, `to` and `type`.
 | Edge | From | To | Meaning |
 |---|---|---|---|
 | `contains` | page | ui_element | The view contains the element. |
-| `includes` | page | page | `@include`, `@includeIsolated`, `@extends`, `@component`, `<x-…>`. `meta.directive` says which. |
+| `includes` | page | page | `@include`, `@includeIsolated`, `@extends`, `@component`, `@componentFirst`, `<x-…>`. `meta.directive` says which. |
 | `renders` | controller_action, route | page | `view()`, `Route::view()` (`meta.via: Route::view`), a full-page component (`meta.via: livewire`), an app function that wraps `view()` (`meta.via: helper:<function>`, ADR 0037). |
 | `navigates_to` | ui_element, controller_action, route | route | Link, `href`, `redirect()->route()`, and a `Route::redirect()` route pointing at its target (`meta.via: redirect`). From a link through an app function that wraps `route()`: `meta.via: helper:<function>`, always `inferred` (ADR 0037). |
 | `submits_to` | ui_element | route | Form action. Through an app `route()` wrapper: `meta.via: helper:<function>`, `inferred`. |

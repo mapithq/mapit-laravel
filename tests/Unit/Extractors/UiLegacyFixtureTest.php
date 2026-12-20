@@ -60,3 +60,24 @@ it('submits every form button, the one outside its form included, to the approve
 
     expect($from)->toHaveCount(18)->toContain('ui_element:orders.actions:form:POST:orders.approve');
 });
+
+it('reads legacy components with what they pass and whether they are looped', function () {
+    $rows = ExpectedGraph::fromFile(UI_LEGACY_APP.'/EXPECTED.md')->rows('legacy_includes');
+    $edges = [];
+    foreach (scanUiLegacy()->edges() as $edge) {
+        if (in_array($edge->meta['directive'] ?? null, ['component', 'componentFirst'], true)) {
+            $edges["{$edge->from}|{$edge->to}"] = $edge;
+        }
+    }
+
+    expect(array_keys($edges))->toEqualCanonicalizing(array_map(static fn (array $r): string => "{$r[0]}|{$r[1]}", $rows));
+    foreach ($rows as [$from, $to, $directive, $component, $passes, $inLoop, $confidence, $at]) {
+        $edge = $edges["{$from}|{$to}"];
+        expect($edge->meta['directive'])->toBe($directive, $to)
+            ->and($edge->meta['component'] ?? null)->toBe($component === '—' ? null : $component, $to)
+            ->and($edge->meta['passes'] ?? null)->toBe($passes === '—' ? null : explode(',', $passes), $to)
+            ->and($edge->meta['in_loop'] ?? null)->toBe($inLoop === '—' ? null : true, $to)
+            ->and($edge->confidence->value)->toBe($confidence, $to)
+            ->and(array_map(static fn ($e): string => "{$e->file}:{$e->line}", $edge->evidence))->toContain($at);
+    }
+});

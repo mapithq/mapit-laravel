@@ -255,7 +255,7 @@ Reads views as text; nothing is compiled or rendered. See
 |---|---|
 | `Blade\BladeSource` | Blanks comments and PHP in place (`code`; also Blade's `@@name` escapes); offset to line. `labelCode` is the same with the escapes kept, because a label shows them. |
 | `Blade\BladeTokenizer` | Tags with attributes and directives with balanced arguments. |
-| `Blade\ViewScanner` | Tracks the open form, link, guard blocks and sections; collects elements and includes. Forms become elements at the end of the view, when every `form=` button is known; a `<button>` left to a script is method `JS` (ADR 0039). |
+| `Blade\ViewScanner` | Tracks the open form, link, guard blocks and sections; collects elements and includes. Forms become elements at the end of the view, when every `form=` button is known; a `<button>` left to a script is method `JS` (ADR 0039). A `@component` also records its slot names, literal data keys and whether it is in a loop. |
 | `Blade\ClassComponents` | `<x-name>` to its class and what `render()` returns. |
 | `Blade\RouteHelpers` | The app's own functions that wrap `route()`: a call with a literal name is the route name the function builds, `inferred`, `via: helper:<function>`. Reads them with `Support\AppFunctions` and `Support\NameWrapperReader` (ADR 0037). |
 | `Support\StaticFiles` | Tells a link to a file in `public/` from a link to a route: a known extension, `storage/` / `build/` / `vendor/`, or a file that exists. `TargetParser` gives it the target kind `asset`; the Resolver drops its edge unless a route has the URI (ADR 0041). |
