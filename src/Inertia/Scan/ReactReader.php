@@ -56,6 +56,9 @@ final class ReactReader
         $imports = $scan['imports'];
         $conditions = self::conditions($element, $all, $source);
 
+        if ($name === 'a') {
+            return isset($element['attrs']['onClick']) ? [] : VueReader::anchor(self::attribute($element, 'href', $imports), $element['text'], $element['line'], $conditions);
+        }
         if (in_array($name, ['Link', 'InertiaLink'], true)) {
             $href = self::attribute($element, 'href', $imports);
             if ($href === null) {

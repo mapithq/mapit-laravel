@@ -81,3 +81,15 @@ it('skips an element whose props are spread and one with an absolute link', func
 
     expect(reactElements($source))->toBe(['link GET pattern /orders/{} | One | L6']);
 });
+
+it('reads the href of a plain anchor', function (string $markup, array $elements) {
+    $source = "export default function Page({ item }) {\n    return {$markup}\n}\n";
+    expect(array_map(fn ($e) => "{$e->method} {$e->targetKind} {$e->target} {$e->anchor}", ReactReader::read($source)))->toBe($elements);
+})->with([
+    'literal' => ['<a href="/orders">O</a>', ['GET literal /orders href']],
+    'template' => ['<a href={`/orders/${item.id}`}>O</a>', ['GET pattern /orders/{} href']],
+    'dynamic' => ['<a href={item.url}>O</a>', ['GET dynamic {item.url} href']],
+    'external' => ['<a href="https://example.com">O</a>', []],
+    'fragment' => ['<a href="#">O</a>', []],
+    'empty' => ['<a href="">O</a>', []],
+]);
