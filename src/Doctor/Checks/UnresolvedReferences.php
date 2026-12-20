@@ -31,7 +31,7 @@ final class UnresolvedReferences implements Check
             [$file, $line] = $this->site($sites[0] ?? null);
             $more = count($sites) > 1 ? ' Used in '.count($sites).' places.' : '';
 
-            yield new Problem(self::CODE, $severity, $message.$more, $file, $line, $fix, $kind === UnresolvedReference::DANGLING_EDGE ? null : $id);
+            yield new Problem(self::CODE, $severity, $message.$more, $file, $line, $fix, in_array($kind, [UnresolvedReference::DANGLING_EDGE, UnresolvedReference::LIVEWIRE], true) ? null : $id);
         }
     }
 
@@ -61,6 +61,8 @@ final class UnresolvedReferences implements Check
 
         return match (true) {
             $kind === UnresolvedReference::DANGLING_EDGE => [Severity::Low, 'A link to '.(is_string($missing) ? $missing : $id).' was dropped: its target does not exist.', 'Usually a class that was renamed or removed; check the code at this line.'],
+            $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'dynamic' => [Severity::Low, "A Livewire component named at run time ({$value}) cannot be checked statically.", 'Nothing to do if the name is always valid.'],
+            $kind === UnresolvedReference::LIVEWIRE => [Severity::Low, "No class was found for the Livewire component \"{$value}\".", 'If a package registers it, ignore this; otherwise check the name and the class namespace.'],
             ($target['by'] ?? null) === 'view' => [Severity::Medium, "View \"{$value}\" was not found: rendering it throws InvalidArgumentException.", 'Create resources/views/'.str_replace('.', '/', $value).'.blade.php (or .php), or fix the view name.'],
             ($target['by'] ?? null) === 'action' => [Severity::Medium, "No route uses {$value}.", 'Add a route for this action, or fix the action name.'],
             ($target['by'] ?? null) === 'uri' => [Severity::Low, 'No route for '.(($target['method'] ?? 'GET').' '.$value).'.', 'If it is a static file or another app, ignore this; otherwise add the route or use route() with its name.'],

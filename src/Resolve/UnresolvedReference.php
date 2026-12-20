@@ -13,9 +13,11 @@ final readonly class UnresolvedReference
 
     public const DANGLING_EDGE = 'dangling_edge';
 
+    public const LIVEWIRE = 'livewire';
+
     /**
      * @param  list<Evidence>  $evidence
-     * @param  array{by: string, value: string, method?: string, reason?: string}|null  $target  what was looked for: a route `name`, `uri` or `action`, or a `view`; `reason` when an app wrapper built the name
+     * @param  array{by: string, value: string, method?: string, reason?: string}|null  $target  what was looked for: a route `name`, `uri` or `action`, a `view` or a `livewire` component; `reason` when an app wrapper built the name or says why no component was found
      */
     public function __construct(
         public string $kind,

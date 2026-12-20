@@ -3,6 +3,7 @@
 namespace Mapit\Blade;
 
 use PhpParser\Node\Expr;
+use PhpParser\PrettyPrinter\Standard;
 
 /**
  * Walks one view's tokens, keeping track of the open form, guard blocks and
@@ -19,8 +20,9 @@ final class ViewScanner
 
     /**
      * `passes` is null unless the include is a component: the slot names and literal data keys it is given.
+     * A Livewire embed has the component name in `view`; a `dynamic` one, what was written instead of a name.
      *
-     * @var list<array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool, in_loop: bool, class: ?string, passes: ?list<string>}>
+     * @var list<array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool, in_loop: bool, class: ?string, passes: ?list<string>, dynamic: bool}>
      */
     public array $includes = [];
 
@@ -148,7 +150,7 @@ final class ViewScanner
             in_array($name, ['endsection', 'stop', 'show', 'append', 'overwrite'], true) => array_pop($this->openSections),
             $name === 'method' => $this->spoof(Expressions::string($args[0] ?? null)),
             $name === 'csrf' => $this->form === null ? null : $this->form['csrf'] = true,
-            $name === 'livewire' => $this->livewireComponent(Expressions::string($args[0] ?? null)),
+            $name === 'livewire' => $this->livewireDirective($token, $args),
             in_array($name, ['foreach', 'forelse', 'for', 'while'], true) => $this->loops[] = true,
             in_array($name, ['endforeach', 'endforelse', 'endfor', 'endwhile'], true) => array_pop($this->loops),
             $name === 'empty' => $this->emptyBranch(),
@@ -273,10 +275,32 @@ final class ViewScanner
         }
     }
 
-    private function livewireComponent(?string $name): void
+    /** @param  list<Expr>  $args */
+    private function livewireDirective(Token $token, array $args): void
     {
+        $first = $args[0] ?? null;
+        if ($first === null) {
+            return;
+        }
+        $line = $this->source->line($token->offset);
+        $name = Expressions::string($first);
+        $class = Expressions::className($first);
         if ($name !== null) {
             $this->livewire[] = $name;
+            $this->include($name, 'livewire', $line);
+        } elseif ($class !== null) {
+            $this->include($class, 'livewire', $line, class: $class);
+        } else {
+            $this->include((new Standard)->prettyPrintExpr($first), 'livewire', $line, dynamic: true);
+        }
+    }
+
+    private function livewireTag(string $name, int $line): void
+    {
+        $this->livewire[] = $name;
+        // Livewire compiles these two tags to its asset directives.
+        if (! in_array($name, ['', 'styles', 'scripts', 'scriptconfig', 'scriptConfig'], true)) {
+            $this->include($name, 'livewire', $line, dynamic: $name === 'dynamic-component' || $name === 'is');
         }
     }
 
@@ -367,15 +391,16 @@ final class ViewScanner
     }
 
     /** @param  ?list<string>  $passes */
-    private function include(?string $view, string $directive, int $line, bool $optional = false, bool $inferred = false, ?string $class = null, ?array $passes = null): void
+    private function include(?string $view, string $directive, int $line, bool $optional = false, bool $inferred = false, ?string $class = null, ?array $passes = null, bool $dynamic = false): void
     {
         // `raw|…` is `@each`'s literal-string form, not a view.
         if ($view === null || $view === '' || str_starts_with($view, 'raw|')) {
             return;
         }
         $this->includes[] = [
-            'view' => str_replace('/', '.', $view),
+            'view' => $dynamic ? $view : str_replace('/', '.', $view),
             'class' => $class,
+            'dynamic' => $dynamic,
             'passes' => $passes,
             'in_loop' => in_array(true, $this->loops, true),
             'directive' => $directive,
@@ -397,7 +422,7 @@ final class ViewScanner
                 $this->include($component, 'x', $line);
             }
         } elseif (str_starts_with($tag, 'livewire:')) {
-            $this->livewireComponent(substr($tag, 9));
+            $this->livewireTag(substr($tag, 9), $line);
         }
 
         if ($tag === 'form') {

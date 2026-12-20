@@ -12,6 +12,7 @@ still a `controller_action`.
 |---|---|
 | `page:livewire::App\Filament\Pages\Reports` | `app/Filament/Pages/Reports.php:7` |
 | `page:livewire::App\Http\Livewire\Settings` | `app/Http/Livewire/Settings.php:7` |
+| `page:livewire.dashboard` | `resources/views/livewire/dashboard.blade.php:1` |
 | `page:livewire::App\Livewire\Dashboard` | `app/Livewire/Dashboard.php:5` |
 
 ### `controller_action`

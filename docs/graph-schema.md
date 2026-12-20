@@ -278,16 +278,25 @@ only the views that exist, each `inferred`. `@component(Foo::class, …)` is a c
 
 Each is written only when every use of the edge agrees, so an edge that an `@include` or `<x-…>` also uses has neither.
 
-### Livewire embeds (planned, ADR 0039)
+### Livewire embeds (ADR 0039)
 
-Not emitted yet. All additive; `schema_version` stays 1.
+In an app that requires `livewire/livewire`, `@livewire(…)` and `<livewire:…>` are `includes` edges to the views the
+component renders, and a full-page component's `page:livewire::<FQCN>` includes its view the same way. With several
+views, or a class found only under the other default namespace, the edge is `inferred`. Filament components are left
+out. Additive; `schema_version` stays 1.
 
 | Where | Meta |
 |---|---|
-| `includes` edge of an embed or a full-page component | `directive: livewire`, `component` (FQCN), `name` (as written), `via` (`class`, `registered`, `namespace`, `legacy-namespace`) |
+| `includes` edge of an embed or a full-page component | `directive: livewire`, `component` (FQCN), `name` (when one was written), `via` (`class`, `registered`, `namespace`, `legacy-namespace`). `name` and `via` only when every use of the edge agrees |
+| `metadata.unresolved[]` | `kind: livewire`, `id: livewire:<name as written>`, `target` `{by: livewire, value, reason}` with `reason` `dynamic` or `no-class` |
+
+Not emitted yet:
+
+| Where | Meta |
+|---|---|
 | `triggers` edge | from a `livewire` element to `controller_action:<FQCN>@<method>` |
 | `ui_element` with a magic action (`$set`, `$toggle`, ...) | `livewire.magic: true` |
-| `metadata.unresolved[]` | `kind: livewire`, with the reason `dynamic`, `no-class` or `no-method` |
+| `metadata.unresolved[]` | `kind: livewire` with the reason `no-method` |
 
 ### Inertia pages
 

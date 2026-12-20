@@ -14,6 +14,7 @@ use Mapit\Blade\ViewElement;
 use Mapit\Blade\ViewScanner;
 use Mapit\Controllers\ClassKinds;
 use Mapit\Detect\Stack;
+use Mapit\Detect\StackDetector;
 use Mapit\Graph\Confidence;
 use Mapit\Graph\Edge;
 use Mapit\Graph\EdgeType;
@@ -21,6 +22,7 @@ use Mapit\Graph\Evidence;
 use Mapit\Graph\Graph;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
+use Mapit\Livewire\ComponentRegistry;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
@@ -51,6 +53,9 @@ final class BladeExtractor implements Extractor
 
     private StaticFiles $static;
 
+    /** Null when the app does not use Livewire. */
+    private ?ComponentRegistry $livewire = null;
+
     /** @var array<string, true> inline component templates already scanned */
     private array $inline = [];
 
@@ -70,6 +75,8 @@ final class BladeExtractor implements Extractor
         $this->kinds = new ClassKinds($this->locator, $files);
 
         $this->components = new ClassComponents($this->locator);
+        $stack = (new StackDetector)->detect($files->root());
+        $this->livewire = $stack->hasLivewire ? new ComponentRegistry($files, $this->locator, $stack->livewireMajor) : null;
         $this->inline = [];
         $this->targets = new TargetParser(AppUrl::of($files), RouteHelpers::of($files), $this->static = StaticFiles::of($files), RouteMatcher::domainsOf($graph->nodes()));
 
@@ -84,6 +91,92 @@ final class BladeExtractor implements Extractor
             }
             $this->page((string) $view, $file, $source);
         }
+
+        $this->fullPages();
+    }
+
+    /** A route's full-page component includes the view it renders, as an embed does. */
+    private function fullPages(): void
+    {
+        if ($this->livewire === null) {
+            return;
+        }
+        foreach ($this->graph->nodes() as $node) {
+            $class = $node->meta['class'] ?? null;
+            if ($node->type !== NodeType::Page || ! str_starts_with($node->id, 'page:livewire::') || ! is_string($class)
+                || $this->livewire->isFilament($class) || $this->locator->declaration($class) === null) {
+                continue;
+            }
+            $include = ['directive' => 'livewire', 'guards' => [], 'access' => [], 'inferred' => false, 'via' => ComponentRegistry::VIA_CLASS];
+            foreach ($this->componentViews($class, $this->livewire->nameOf($class), $include, []) as $link) {
+                $this->link($node->id, $link['view'], $link['evidence'], $link['include'], $class);
+            }
+        }
+    }
+
+    /**
+     * What `@livewire` or `<livewire:…>` leads to. A name that no class has, or that is only known at run time, is
+     * noted on the page for the resolver to report.
+     *
+     * @param  array<string, mixed>  $include
+     * @param  list<array<string, mixed>>  $unresolved
+     * @return list<array{view: string, evidence: non-empty-list<Evidence>, include: array<string, mixed>, component: ?string}>
+     */
+    private function embed(string $file, BladeSource $source, array $include, array &$unresolved): array
+    {
+        if ($this->livewire === null) {
+            return [];
+        }
+        $written = $include['class'] === null ? $include['view'] : null;
+        $at = $this->evidence($source, $file, $include['line']);
+        $found = match (true) {
+            $include['dynamic'] => null,
+            $written !== null => $this->livewire->resolve($written),
+            $this->locator->declaration($include['class']) !== null => ['class' => $include['class'], 'via' => ComponentRegistry::VIA_CLASS, 'inferred' => false],
+            default => null,
+        };
+        if ($found === null) {
+            $unresolved[] = ['name' => $include['view'], 'reason' => $include['dynamic'] ? 'dynamic' : 'no-class', 'evidence' => $at->toArray()];
+
+            return [];
+        }
+        if ($this->livewire->isFilament($found['class'])) {
+            return [];
+        }
+
+        return $this->componentViews(
+            $found['class'],
+            $written ?? $this->livewire->nameOf($found['class']),
+            [...$include, 'inferred' => $found['inferred'], 'name' => $written, 'via' => $found['via']],
+            [$at],
+        );
+    }
+
+    /**
+     * One link per view the component renders; with several, which one runs is unknown.
+     *
+     * @param  array<string, mixed>  $include
+     * @param  list<Evidence>  $use  where the component is embedded; none for a full page
+     * @return list<array{view: string, evidence: non-empty-list<Evidence>, include: array<string, mixed>, component: string}>
+     */
+    private function componentViews(string $class, string $name, array $include, array $use): array
+    {
+        $views = $this->livewire->views($class, $name, $this->views);
+        $include['inferred'] = $include['inferred'] || count($views) > 1;
+
+        $links = [];
+        foreach ($views as $view) {
+            $evidence = $use;
+            if ($view['file'] !== null) {
+                $evidence[] = $this->evidence(new BladeSource($this->files->read($view['file'])), $view['file'], $view['line']);
+            } elseif ($use === []) {
+                $declared = $this->locator->declaration($class);
+                $evidence[] = $this->evidence(new BladeSource($this->files->read($declared['file'])), $declared['file'], $declared['node']->getStartLine());
+            }
+            $links[] = ['view' => $view['view'], 'evidence' => $evidence, 'include' => $include, 'component' => $class];
+        }
+
+        return $links;
     }
 
     /**
@@ -119,11 +212,17 @@ final class BladeExtractor implements Extractor
         foreach ($scan->includes as $include) {
             $access[$this->includeKey($include)][serialize(RoleDirectives::rules($include['guards']))] = RoleDirectives::rules($include['guards']);
         }
-        $links = [];
+        $links = $unresolved = [];
         foreach ($scan->includes as $include) {
             $rules = $access[$this->includeKey($include)];
             $include['access'] = count($rules) === 1 ? reset($rules) : [];
-            $links = [...$links, ...$this->includes($file, $scan->source, $include)];
+            $found = $include['directive'] === 'livewire'
+                ? $this->embed($file, $scan->source, $include, $unresolved)
+                : $this->includes($file, $scan->source, $include);
+            $links = [...$links, ...$found];
+        }
+        if ($unresolved !== []) {
+            $this->graph->addNode(new Node($page, NodeType::Page, $view, $file, $start, ['livewire_unresolved' => $unresolved], Confidence::Certain, [$this->evidence($scan->source, $file, $start)]));
         }
 
         // Grouped by the view reached, however each use named it.
@@ -159,6 +258,7 @@ final class BladeExtractor implements Extractor
     private function includeKey(array $include): string
     {
         return match (true) {
+            $include['directive'] === 'livewire' => "livewire:{$include['view']}",
             $include['class'] !== null => 'components.'.$this->tagOf($include['class']),
             $include['directive'] === 'x' => "components.{$include['view']}",
             default => $include['view'],
@@ -236,22 +336,27 @@ final class BladeExtractor implements Extractor
     }
 
     /**
-     * `meta.passes` and `meta.in_loop`. One edge stands for every use of a view, so each is written only when they
-     * all agree, and neither when one of them is not a component.
+     * What one edge may say when it stands for every use of a view: each value only when they all agree. `passes` and
+     * `in_loop` also need every use to be a component.
      *
      * @param  non-empty-list<array<string, mixed>>  $uses
-     * @return array{passes: list<string>, in_loop: bool}
+     * @return array{passes: list<string>, in_loop: bool, name: ?string, via: ?string, access: array<mixed>}
      */
     private function shared(array $uses): array
     {
-        $passes = array_column($uses, 'passes');
-        if (in_array(null, $passes, true)) {
-            return ['passes' => [], 'in_loop' => false];
-        }
+        $agreed = static function (string $key) use ($uses): mixed {
+            $values = array_map(static fn (array $use): mixed => $use[$key] ?? null, $uses);
+
+            return count(array_unique(array_map(serialize(...), $values))) === 1 ? $values[0] : null;
+        };
+        $component = ! in_array(null, array_map(static fn (array $use): ?array => $use['passes'], $uses), true);
 
         return [
-            'passes' => count(array_unique(array_map(serialize(...), $passes))) === 1 ? $passes[0] : [],
-            'in_loop' => ! in_array(false, array_column($uses, 'in_loop'), true),
+            'passes' => $component ? $agreed('passes') ?? [] : [],
+            'in_loop' => $component && ! in_array(false, array_column($uses, 'in_loop'), true),
+            'name' => $agreed('name'),
+            'via' => $agreed('via'),
+            'access' => $agreed('access') ?? [],
         ];
     }
 
@@ -273,8 +378,10 @@ final class BladeExtractor implements Extractor
                 'guards' => $include['guards'],
                 'access' => $include['access'] ?? [],
                 'component' => $component,
-                'passes' => $include['passes'],
-                'in_loop' => $include['in_loop'],
+                'passes' => $include['passes'] ?? [],
+                'in_loop' => $include['in_loop'] ?? false,
+                'name' => $include['name'] ?? null,
+                'via' => $include['via'] ?? null,
             ]),
         ));
     }

@@ -32,5 +32,7 @@ final readonly class Stack
          * @var list<string>
          */
         public array $inertiaClients = [],
+        /** Like `laravelMajor`, for `livewire/livewire`. */
+        public ?int $livewireMajor = null,
     ) {}
 }

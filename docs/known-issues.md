@@ -57,12 +57,13 @@ S under a day, M a few days, L a week or more.
 
 | # | Issue | Example | Target |
 |---|---|---|---|
-| U2 | Livewire is not linked: `wire:click` / `wire:submit` are elements with no edge to the component method, and `<livewire:…>` / `@livewire` do not include the component view. | `wire:click="save"` | Livewire adapter |
+| U2 | Livewire actions are not linked: `wire:click` / `wire:submit` are elements with no edge to the component method. | `wire:click="save"` | Livewire adapter |
 | U10 | A `type="submit"` button (or one with no type) in a partial that a parent view includes inside its `<form>` is listed as a script button (`JS`): Mapit reads one view at a time. | `@include('orders.partials.save-button')` inside `<form>` | v0.2 |
 | U11 | The handler of a script button is not followed, and a modal's contents are not linked to its toggle. A `<button>` in a component view whose tag holds `$attributes`, and an `<x-…button>` outside a form, whatever its type, give no script element. | `$('#print').on('click', ...)` | v0.2 |
 | U12 | A submit button inside a `<form>` stays with it even when its `form=` names another form, where HTML would send it. | `<form><button form="other">` | v0.2 |
 | U13 | An `<x-…>` link or form component opened in both `@if` branches and closed once stays open, so later script buttons in the view are not listed. | `@if($a)<x-form method="PUT">@else<x-form>@endif … </x-form>` | v0.2 |
 | U14 | `meta.passes` of a legacy component misses `<x-slot>` tags written inside it, and counts a `@slot` written inside an `<x-…>` tag nested in it as its own. | `@component('a') <x-slot:title>…</x-slot> @endcomponent` | v0.2 |
+| U15 | A Livewire component gives no view when `render()` returns an inline template or a computed name, or when its view relies on a changed `livewire.view_path`. A component a package registers, or one registered outside `app/`, is reported as `no-class`. | `return view($this->view);` | v0.2 |
 | U5 | A query-only link (`?sort=top`) points at the current page but gets no edge. | `<a href="?sort=top">` | P12 |
 | U6 | A form with no `action` that JavaScript submits has no edge. | `<form method="POST">` sent by JavaScript | v0.2 |
 | U7 | A `.php` view (plain PHP and HTML, no `.blade.php`) is a page that exists, so an include of it resolves, but it is not read: its links, forms and includes give no elements or edges (`meta.plain_php`). `.css` and `.html` views, which Laravel's finder also accepts, are not found. Links and forms inside a `.php` view are not read, so `mapit:doctor` can show a false `orphaned_route` for a route used only from `.php` views, and broken links and missing CSRF in them are missed. | `resources/views/orders/partials/note_box.php` | v0.2 |
