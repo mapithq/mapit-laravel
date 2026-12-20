@@ -2,6 +2,7 @@
 
 namespace Mapit\Extractors;
 
+use Illuminate\Support\Str;
 use Mapit\Blade\AppUrl;
 use Mapit\Blade\BladeSource;
 use Mapit\Blade\ClassComponents;
@@ -118,10 +119,20 @@ final class BladeExtractor implements Extractor
         foreach ($scan->includes as $include) {
             $access[$this->includeKey($include)][serialize(RoleDirectives::rules($include['guards']))] = RoleDirectives::rules($include['guards']);
         }
+        $links = [];
         foreach ($scan->includes as $include) {
             $rules = $access[$this->includeKey($include)];
             $include['access'] = count($rules) === 1 ? reset($rules) : [];
-            $this->includes($page, $file, $scan->source, $include);
+            $links = [...$links, ...$this->includes($file, $scan->source, $include)];
+        }
+
+        // Grouped by the view reached, however each use named it.
+        $uses = [];
+        foreach ($links as $link) {
+            $uses[$link['view']][] = $link['include'];
+        }
+        foreach ($links as $link) {
+            $this->link($page, $link['view'], $link['evidence'], [...$link['include'], ...$this->shared($uses[$link['view']])], $link['component']);
         }
 
         // A link to another route domain is numbered after the rest, so it never takes over the id of a
@@ -144,45 +155,67 @@ final class BladeExtractor implements Extractor
         }
     }
 
-    /** @param  array{view: string, directive: string}  $include */
+    /** @param  array{view: string, directive: string, class: ?string}  $include */
     private function includeKey(array $include): string
     {
-        return $include['directive'] === 'x' ? "components.{$include['view']}" : $include['view'];
+        return match (true) {
+            $include['class'] !== null => 'components.'.$this->tagOf($include['class']),
+            $include['directive'] === 'x' => "components.{$include['view']}",
+            default => $include['view'],
+        };
     }
 
-    /** @param  array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool}  $include */
-    private function includes(string $page, string $file, BladeSource $source, array $include): void
+    /** The name `<x-…>` would give the class; the class itself when it has none. */
+    private function tagOf(string $class): string
+    {
+        if (! str_starts_with($class, 'App\\View\\Components\\')) {
+            return $class;
+        }
+
+        return implode('.', array_map(Str::kebab(...), explode('\\', substr($class, strlen('App\\View\\Components\\')))));
+    }
+
+    /**
+     * What one use of a view or component leads to.
+     *
+     * @param  array<string, mixed>  $include
+     * @return list<array{view: string, evidence: non-empty-list<Evidence>, include: array<string, mixed>, component: ?string}>
+     */
+    private function includes(string $file, BladeSource $source, array $include): array
     {
         $view = $include['view'];
+        if ($include['class'] !== null) {
+            return $this->classComponent($file, $source, [...$include, 'view' => $this->tagOf($include['class'])], $include['class']);
+        }
         if ($include['directive'] === 'x' && ! str_contains($view, '::')) {
             $class = $this->components->classOf($view);
             if ($class !== null) {
-                $this->classComponent($page, $file, $source, $include, $class);
-
-                return;
+                return $this->classComponent($file, $source, $include, $class);
             }
             $view = isset($this->views["components.{$view}"]) ? "components.{$view}" : "components.{$view}.index";
             if (! isset($this->views[$view])) {
-                return;
+                return [];
             }
         }
         if ($include['optional'] && ! isset($this->views[$view])) {
-            return;
+            return [];
         }
 
-        $this->link($page, $view, [$this->evidence($source, $file, $include['line'])], $include);
+        return [['view' => $view, 'evidence' => [$this->evidence($source, $file, $include['line'])], 'include' => $include, 'component' => null]];
     }
 
     /**
      * Includes what `render()` returns; with several results, which one runs is unknown.
      *
-     * @param  array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool}  $include
+     * @param  array<string, mixed>  $include
+     * @return list<array{view: string, evidence: non-empty-list<Evidence>, include: array<string, mixed>, component: ?string}>
      */
-    private function classComponent(string $page, string $file, BladeSource $source, array $include, string $class): void
+    private function classComponent(string $file, BladeSource $source, array $include, string $class): array
     {
         $renders = $this->components->renders($class);
         $include['inferred'] = count($renders) > 1;
 
+        $links = [];
         foreach ($renders as $render) {
             $view = $render['view'] ?? "component::{$include['view']}";
             $template = $render['template'] === null ? null
@@ -193,16 +226,38 @@ final class BladeExtractor implements Extractor
                 $this->page($view, $render['file'], $template, $render['line']);
             }
 
-            $this->link($page, $view, [
+            $links[] = ['view' => $view, 'evidence' => [
                 $this->evidence($source, $file, $include['line']),
                 $this->evidence($template ?? new BladeSource($this->files->read($render['file'])), $render['file'], $render['line']),
-            ], $include, $class);
+            ], 'include' => $include, 'component' => $class];
         }
+
+        return $links;
+    }
+
+    /**
+     * `meta.passes` and `meta.in_loop`. One edge stands for every use of a view, so each is written only when they
+     * all agree, and neither when one of them is not a component.
+     *
+     * @param  non-empty-list<array<string, mixed>>  $uses
+     * @return array{passes: list<string>, in_loop: bool}
+     */
+    private function shared(array $uses): array
+    {
+        $passes = array_column($uses, 'passes');
+        if (in_array(null, $passes, true)) {
+            return ['passes' => [], 'in_loop' => false];
+        }
+
+        return [
+            'passes' => count(array_unique(array_map(serialize(...), $passes))) === 1 ? $passes[0] : [],
+            'in_loop' => ! in_array(false, array_column($uses, 'in_loop'), true),
+        ];
     }
 
     /**
      * @param  non-empty-list<Evidence>  $evidence
-     * @param  array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool}  $include
+     * @param  array<string, mixed>  $include
      */
     private function link(string $page, string $view, array $evidence, array $include, ?string $component = null): void
     {
@@ -218,6 +273,8 @@ final class BladeExtractor implements Extractor
                 'guards' => $include['guards'],
                 'access' => $include['access'] ?? [],
                 'component' => $component,
+                'passes' => $include['passes'],
+                'in_loop' => $include['in_loop'],
             ]),
         ));
     }
