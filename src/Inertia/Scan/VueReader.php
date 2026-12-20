@@ -68,6 +68,9 @@ final class VueReader
         $name = strtolower($element['name']);
         $conditions = self::conditions($element, $all);
 
+        if ($element['name'] === 'a') {
+            return self::handler($element, 'click') !== null ? [] : self::anchor(self::attribute($element, 'href', $imports), self::text($element['text']), $element['line'], $conditions);
+        }
         if (in_array($name, self::LINKS, true)) {
             return self::link($element, $conditions, $imports);
         }
@@ -146,6 +149,22 @@ final class VueReader
     }
 
     /**
+     * The link of an `<a>` whose `href` a browser follows (ADR 0027, amendment); nothing without one.
+     *
+     * @param  array{0: string, 1: string}|null  $href
+     * @param  list<array{expr: string, line: int}>  $conditions
+     * @return list<ClientElement>
+     */
+    public static function anchor(?array $href, string $label, int $line, array $conditions): array
+    {
+        if ($href === null || (in_array($href[0], [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && $href[1] === '')) {
+            return [];
+        }
+
+        return self::emit('link', 'GET', $href, $label, $line, [], [], $conditions, anchor: 'href');
+    }
+
+    /**
      * @param  array{0: string, 1: string}  $target  `[kind, url]`
      * @param  list<int>  $lines
      * @param  list<string>  $only
@@ -154,7 +173,7 @@ final class VueReader
      * @param  bool  $rewritten  see {@see ClientElement}
      * @return list<ClientElement>
      */
-    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true, bool $rewritten = false): array
+    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true, bool $rewritten = false, ?string $anchor = null, bool $unfollowed = false): array
     {
         [$targetKind, $url] = $target;
         if (in_array($targetKind, [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && preg_match('~^(?:[a-z][a-z0-9+.-]*:|//|#)~i', $url)) {
@@ -167,7 +186,7 @@ final class VueReader
             default => $url,
         };
 
-        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit, $rewritten)];
+        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit, $rewritten, $anchor, $unfollowed)];
     }
 
     /**
