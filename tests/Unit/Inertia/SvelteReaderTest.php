@@ -83,3 +83,14 @@ it('reads the href of a plain anchor, and leaves `use:inertia` as it was', funct
     'external' => ['<a href="https://example.com">O</a>', []],
     'mail' => ['<a href="mailto:hello@example.com">O</a>', []],
 ]);
+
+it('decides by the click handler what an anchor does', function (string $markup, array $elements) {
+    $source = "<script>\n    import { router } from '@inertiajs/svelte'\n    function remove() { router.delete('/orders/1') }\n</script>\n\n{$markup}\n";
+    expect(array_map(fn ($e) => "{$e->method} {$e->target} {$e->anchor}".($e->unfollowed ? ' unfollowed' : ''), SvelteReader::read($source)))->toBe($elements);
+})->with([
+    'a visit replaces the href' => ['<a href="#" on:click|preventDefault={remove}>D</a>', ['DELETE /orders/1 call']],
+    'cancelled by the modifier' => ['<a href="/orders" on:click|preventDefault>O</a>', []],
+    'cancelled inline' => ['<a href="/orders" onclick={(e) => e.preventDefault()}>O</a>', []],
+    'forwarded event' => ['<a href="/orders" on:click>O</a>', ['GET /orders href unfollowed']],
+    'a handler that may not cancel' => ['<a href="/orders" onclick={select}>O</a>', ['GET /orders href unfollowed']],
+]);

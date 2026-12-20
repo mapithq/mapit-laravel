@@ -27,3 +27,19 @@ it('reads the href of a plain anchor as that of a Link', function (string $marku
     'empty' => ['<a href="">O</a>', []],
     'no href' => ['<a name="top">O</a>', []],
 ]);
+
+it('decides by the click handler what an anchor does', function (string $markup, array $elements) {
+    $script = "function remove() { router.delete('/orders/1') }\nfunction track() { console.log('x') }";
+    expect(vueAnchors($markup, $script))->toBe($elements);
+})->with([
+    'a visit replaces the href' => ['<a href="#" @click.prevent="remove">D</a>', ['link DELETE literal /orders/1 a:call']],
+    'an inline visit' => ["<a href=\"/x\" @click=\"router.post('/orders')\">D</a>", ['link POST literal /orders a:call']],
+    'a visit without an href' => ['<a @click="remove">D</a>', ['link DELETE literal /orders/1 a:call']],
+    'cancelled' => ['<a href="/orders" @click.prevent>O</a>', []],
+    'cancelled by the modifier' => ['<a href="/orders" @click.prevent="open = true">O</a>', []],
+    'cancelled inline' => ['<a href="/orders" @click="$event.preventDefault()">O</a>', []],
+    'a handler that may not cancel' => ['<a href="/orders" @click="track">O</a>', ['link GET literal /orders a:href unfollowed']],
+    'an assignment' => ['<a href="/orders" v-on:click="open = true">O</a>', ['link GET literal /orders a:href unfollowed']],
+    'stop only' => ['<a href="/orders" @click.stop>O</a>', ['link GET literal /orders a:href']],
+    'another mouse button' => ['<a href="/orders" @click.middle.prevent="track">O</a>', ['link GET literal /orders a:href']],
+]);

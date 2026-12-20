@@ -99,9 +99,23 @@ final class SvelteReader
         }
 
         if ($name === 'a') {
-            $handled = array_filter(array_keys($element['attrs']), static fn (string $key): bool => in_array(explode('|', $key)[0], ['on:click', 'onclick'], true));
+            $handled = $cancels = false;
+            $calls = [];
+            foreach ($element['attrs'] as $key => $value) {
+                $modifiers = explode('|', $key);
+                if (! in_array(array_shift($modifiers), ['on:click', 'onclick'], true)) {
+                    continue;
+                }
+                $handled = true; // `on:click` with no value hands the event to the parent
+                $expression = is_string($value) ? self::unwrap($value) : '';
+                $cancels = $cancels || in_array('preventDefault', $modifiers, true) || VueReader::preventsDefault($expression);
+                if ($expression !== '') {
+                    $handler = ScriptScanner::expression($expression, $element['line'], $forms, $bare, $imports);
+                    array_push($calls, ...($handler['calls'] ?: ($functions[$handler['handler'] ?? ''] ?? [])));
+                }
+            }
 
-            return $handled !== [] ? [] : VueReader::anchor(self::attribute($element, 'href', $imports), $label, $element['line'], $conditions);
+            return VueReader::anchor(self::attribute($element, 'href', $imports), $label, $element['line'], $conditions, $handled, $cancels, $calls);
         }
 
         $events = match ($name) {

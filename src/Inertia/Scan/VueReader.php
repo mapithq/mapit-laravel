@@ -69,7 +69,7 @@ final class VueReader
         $conditions = self::conditions($element, $all);
 
         if ($element['name'] === 'a') {
-            return self::handler($element, 'click') !== null ? [] : self::anchor(self::attribute($element, 'href', $imports), self::text($element['text']), $element['line'], $conditions);
+            return self::anchor(self::attribute($element, 'href', $imports), self::text($element['text']), $element['line'], $conditions, ...self::click($element, $forms, $functions, $imports));
         }
         if (in_array($name, self::LINKS, true)) {
             return self::link($element, $conditions, $imports);
@@ -149,19 +149,71 @@ final class VueReader
     }
 
     /**
-     * The link of an `<a>` whose `href` a browser follows (ADR 0027, amendment); nothing without one.
+     * What an `<a>` is (ADR 0027, amendment). Visits in its click handler replace the `href`; a click that is
+     * cancelled and visits nothing follows nothing; after any other handler the `href` may or may not be followed.
      *
      * @param  array{0: string, 1: string}|null  $href
      * @param  list<array{expr: string, line: int}>  $conditions
+     * @param  bool  $handled  whether it has a click handler
+     * @param  bool  $cancels  whether that handler cancels the click
+     * @param  list<ScriptCall>  $calls  the visits of that handler
      * @return list<ClientElement>
      */
-    public static function anchor(?array $href, string $label, int $line, array $conditions): array
+    public static function anchor(?array $href, string $label, int $line, array $conditions, bool $handled = false, bool $cancels = false, array $calls = []): array
     {
-        if ($href === null || (in_array($href[0], [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && $href[1] === '')) {
-            return [];
+        $found = [];
+        foreach ($calls as $call) {
+            array_push($found, ...self::emit('link', $call->method, [$call->urlKind, $call->url], $label, $line, [$call->line], $call->only, $conditions, $call->explicit, anchor: 'call'));
+        }
+        if ($calls !== [] || $cancels || $href === null || (in_array($href[0], [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && $href[1] === '')) {
+            return $found;
         }
 
-        return self::emit('link', 'GET', $href, $label, $line, [], [], $conditions, anchor: 'href');
+        return self::emit('link', 'GET', $href, $label, $line, [], [], $conditions, anchor: 'href', unfollowed: $handled);
+    }
+
+    /**
+     * The click of an `<a>`: `@click`, `@click.prevent`. A handler for another button or a key held down does not
+     * say what a plain click does.
+     *
+     * @param  array{name: string, attrs: array<string, string|true>, line: int, parent: int|null, text: string, index: int}  $element
+     * @param  list<string>  $forms
+     * @param  array<string, list<ScriptCall>>  $functions
+     * @param  array<string, array{imported: string, spec: string, line: int}>  $imports
+     * @return array{handled: bool, cancels: bool, calls: list<ScriptCall>}
+     */
+    private static function click(array $element, array $forms, array $functions, array $imports): array
+    {
+        $handled = $cancels = false;
+        $calls = [];
+        foreach ($element['attrs'] as $key => $value) {
+            if (! preg_match('/^(?:@|v-on:)click((?:\.[\w-]+)*)$/', $key, $m)) {
+                continue;
+            }
+            $modifiers = explode('.', ltrim($m[1], '.'));
+            if (array_intersect($modifiers, ['middle', 'right', 'ctrl', 'meta', 'shift', 'alt']) !== []) {
+                continue;
+            }
+            $prevents = in_array('prevent', $modifiers, true);
+            $expression = is_string($value) ? trim($value) : '';
+            if ($expression === '' && ! $prevents) {
+                continue; // `@click.stop` alone cannot cancel the link
+            }
+            $handled = true;
+            $cancels = $cancels || $prevents || self::preventsDefault($expression);
+            if ($expression !== '') {
+                $scan = ScriptScanner::expression($expression, $element['line'], $forms, [], $imports);
+                array_push($calls, ...($scan['calls'] ?: ($functions[$scan['handler'] ?? ''] ?? [])));
+            }
+        }
+
+        return ['handled' => $handled, 'cancels' => $cancels, 'calls' => $calls];
+    }
+
+    /** Only the handler's own expression is looked at: a `preventDefault` inside a named function is not seen. */
+    public static function preventsDefault(string $expression): bool
+    {
+        return preg_match('/\bpreventDefault\s*\(/', $expression) === 1;
     }
 
     /**

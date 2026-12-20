@@ -102,7 +102,7 @@ final class Resolver
 
                 $confidence = $edge->confidence;
                 $meta = $edge->meta;
-                unset($meta['mixed'], $meta['rewritten']);
+                unset($meta['mixed'], $meta['rewritten'], $meta['anchor'], $meta['unfollowed']);
                 $evidence = $edge->evidence;
                 if (isset($byName[$from]) || isset($byName[$to])) {
                     // An edge through a ternary or an app helper keeps its confidence: finding the route by name does not settle
@@ -126,6 +126,11 @@ final class Resolver
                 if ($match !== null) {
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
                     $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
+                }
+
+                // A click handler may cancel the link: finding its route does not settle that (ADR 0027, amendment).
+                if (($edge->meta['unfollowed'] ?? false) === true) {
+                    $confidence = Confidence::Inferred;
                 }
 
                 $resolved->addEdge(new Edge($newFrom, $newTo, $edge->type, $confidence, $evidence, $meta));

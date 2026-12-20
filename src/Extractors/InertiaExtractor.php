@@ -235,6 +235,7 @@ final class InertiaExtractor implements Extractor
                 'target' => $element->target, 'target_kind' => $asset ? 'asset' : $element->targetKind, 'visible_if' => $visible,
                 'path' => $asset ? $target : null, 'file' => $asset ? $static->file($target) : null,
                 'method_guessed' => $element->methodGuessed ? true : null,
+                'handler' => $element->unfollowed ? 'script' : null,
             ], static fn ($value): bool => $value !== null && $value !== ''),
             Confidence::Certain, $evidence,
         ));
@@ -242,6 +243,8 @@ final class InertiaExtractor implements Extractor
 
         $type = $element->kind === 'form' || $element->method !== 'GET' ? EdgeType::SubmitsTo : EdgeType::NavigatesTo;
         $meta = $element->only === [] ? [] : ['only' => $element->only];
+        // Only for the resolver, which removes them: the edge stays `inferred` however its route is found.
+        $marks = $element->unfollowed ? ['unfollowed' => true] : [];
         if ($element->targetKind === ScriptCall::LITERAL && $target !== null) {
             $route = $element->method === 'GET' ? "route:?:{$target}" : "route:?:{$element->method}:{$target}";
             // `asset`: the resolver drops the edge and this placeholder when no route has the URI.
@@ -253,8 +256,9 @@ final class InertiaExtractor implements Extractor
             $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [
                 ...$meta, ...($asset ? ['asset' => true] : []),
                 ...($relative ? ['href' => $element->target, 'relative' => true] : []),
-                // Only for the resolver, which removes it (ADR 0034, amendment).
+                // Only for the resolver, which removes them (ADR 0034 and 0027, amendments).
                 ...($relative && $element->rewritten ? ['rewritten' => true] : []),
+                ...($relative && $element->anchor === 'href' ? ['anchor' => true] : []), ...$marks,
             ]));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
@@ -265,7 +269,7 @@ final class InertiaExtractor implements Extractor
                     ? ["route:?:{$value}", ['name' => $value, 'suffix' => true]]
                     : ["route:?:{$element->method}:{$value}", ['name' => $value, 'method' => $element->method, 'suffix' => true]]);
             $graph->addNode(new Node($route, NodeType::Route, $value, null, null, $routeMeta, Confidence::Certain, $evidence));
-            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $meta));
+            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [...$meta, ...$marks]));
         } elseif ($element->targetKind === ScriptCall::PATTERN && $target !== null) {
             $ids = $routes->matching($element->method, static fn (string $uri): bool => RoutePattern::matches($target, $uri));
             $targets = [];

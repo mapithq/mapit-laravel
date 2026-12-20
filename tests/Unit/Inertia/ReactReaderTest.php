@@ -93,3 +93,13 @@ it('reads the href of a plain anchor', function (string $markup, array $elements
     'fragment' => ['<a href="#">O</a>', []],
     'empty' => ['<a href="">O</a>', []],
 ]);
+
+it('decides by the click handler what an anchor does', function (string $markup, array $elements) {
+    $source = "import { router } from '@inertiajs/react'\nfunction remove() { router.delete('/orders/1') }\n\nexport default function Page() {\n    return {$markup}\n}\n";
+    expect(array_map(fn ($e) => "{$e->method} {$e->target} {$e->anchor}".($e->unfollowed ? ' unfollowed' : ''), ReactReader::read($source)))->toBe($elements);
+})->with([
+    'a visit replaces the href' => ['<a href="#" onClick={remove}>D</a>', ['DELETE /orders/1 call']],
+    'an inline visit' => ["<a href=\"/x\" onClick={(e) => { e.preventDefault(); router.post('/orders') }}>D</a>", ['POST /orders call']],
+    'cancelled' => ['<a href="/orders" onClick={(e) => e.preventDefault()}>O</a>', []],
+    'a handler that may not cancel' => ['<a href="/orders" onClick={onSelect}>O</a>', ['GET /orders href unfollowed']],
+]);
