@@ -107,3 +107,11 @@ it('keeps layouts and components apart from pages and does not fan out a shared 
         ->and($html)->toContain('shared by')
         ->and($html)->toContain('press Trace');
 });
+
+it('keeps script buttons off the map until asked and says a Livewire view is embedded', function () {
+    $html = (new HtmlWriter)->render('{"nodes":[],"edges":[],"metadata":{}}', '/app');
+
+    expect($html)->toContain('id="scripts" type="checkbox">', 'scripts: false')
+        ->toContain("meta.handler === 'script'", "meta.directive === 'livewire'")
+        ->toContain("'embeds'", '‹Livewire›');
+});
