@@ -12,6 +12,7 @@ final readonly class ClientElement
      * @param  list<int>  $lines  other lines that prove it: where the handler makes the call
      * @param  list<string>  $only
      * @param  list<array{expr: string, line: int}>  $conditions  the `v-if` / `{#if}` it sits under, outermost first
+     * @param  bool  $rewritten  Inertia rewrites the target before visiting it: `<Link>`, `<Form>`, `use:inertia={{ href }}`
      */
     public function __construct(
         public string $kind,
@@ -24,5 +25,6 @@ final readonly class ClientElement
         public array $only = [],
         public array $conditions = [],
         public bool $methodGuessed = false,
+        public bool $rewritten = false,
     ) {}
 }

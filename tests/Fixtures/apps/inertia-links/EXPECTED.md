@@ -41,18 +41,18 @@ is known for it (R11).
 
 | element (without `ui_element:inertia::`) | to | confidence | via |
 |---|---|---|---|
-| `Admin/Users:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Users:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `Admin/Users:link:GET:./settings?tab=team` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Users:link:GET:../settings` | `route:GET:/settings` | certain | relative |
+| `Admin/Users:link:GET:../settings` | `route:GET:/settings` | inferred | relative |
 | `Admin/Users:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | certain | relative |
+| `Admin/Users:form:POST:settings` | `route:POST:/admin/settings` | inferred | relative |
 | `Admin/Users:link:GET:missing` | `route:?:/missing` | inferred | |
 | `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `@/Layouts/AppLayout.vue:link:GET:settings` | `route:GET:/settings` | inferred | relative |
 | `Users:link:GET:settings` | `route:GET:/settings` | certain | relative |
 | `@/Components/Panel4.vue:link:GET:settings` | `route:GET:/settings` | inferred | assumed-root |
-| `Admin/Products:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Products:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `Admin/Products:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Stock:link:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Stock:link:GET:settings` | `route:GET:/admin/settings` | inferred | relative |
 | `Admin/Stock:link:GET:settings~2` | `route:GET:/admin/settings` | certain | relative |
-| `Admin/Stock:button:GET:settings` | `route:GET:/admin/settings` | certain | relative |
+| `Admin/Stock:button:GET:settings` | `route:GET:/admin/settings` | inferred | relative |

@@ -66,7 +66,7 @@ final class ReactReader
             $as = self::attribute($element, 'as', $imports)[1] ?? 'a';
             preg_match_all('/[\'"]([^\'"]+)[\'"]/', ($element['attrs']['only'] ?? [1 => ''])[1], $only);
 
-            return VueReader::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, $element['text'], $element['line'], [], $only[1], $conditions, $explicit);
+            return VueReader::emit(strtolower((string) $as) === 'button' ? 'button' : 'link', $method, $href, $element['text'], $element['line'], [], $only[1], $conditions, $explicit, rewritten: true);
         }
         if ($name === 'Form') {
             $action = self::attribute($element, 'action', $imports);
@@ -80,7 +80,7 @@ final class ReactReader
             }
             $method = strtoupper(self::attribute($element, 'method', $imports)[1] ?? (isset($action[2]) && $action[2] !== 'form' ? $action[2] : ($action[0] === ScriptCall::ACTION ? 'post' : 'get')));
 
-            return VueReader::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit);
+            return VueReader::emit('form', $method, $action, self::formLabel($element, $all), $element['line'], [], [], $conditions, $explicit, rewritten: true);
         }
 
         $attribute = match ($name) {

@@ -247,7 +247,10 @@ final class InertiaExtractor implements Extractor
                 Confidence::Certain, $evidence,
             ));
             $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [
-                ...$meta, ...($asset ? ['asset' => true] : []), ...($relative ? ['href' => $element->target, 'relative' => true] : []),
+                ...$meta, ...($asset ? ['asset' => true] : []),
+                ...($relative ? ['href' => $element->target, 'relative' => true] : []),
+                // Only for the resolver, which removes it (ADR 0034, amendment).
+                ...($relative && $element->rewritten ? ['rewritten' => true] : []),
             ]));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
