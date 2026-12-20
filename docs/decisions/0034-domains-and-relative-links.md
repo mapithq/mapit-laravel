@@ -58,9 +58,19 @@ whose domain is `env(...)` or `config(...)` fits no literal domain.
 - Page domain unknown, only routes with no domain match: as before (`certain` when exactly one).
 - Page domain unknown, only one route with a domain matches: `inferred`, `via: any-domain`.
 - Page domain unknown, several routes match and at least one has a domain: no edge, unresolved. The
-  doctor lists the domains. (This row is a proposal of this ADR: the approved plan listed the cases
-  "only domain routes" and "only routes with no domain", not the mix. Confirm it when the matcher is
-  reviewed.)
+  doctor lists the domains. (The approved plan listed "only domain routes" and "only routes with no
+  domain", not the mix; the owner confirmed this row on 2026-12-16.)
+
+**Cases the rules above meet in practice** (added with the change that follows the page):
+- A page served on several domains asks a root path on each. It is `certain` only when every one gives the
+  same route.
+- A route with an optional last parameter (`/list/{page?}`) is served with and without it: two bases.
+- A route under a prefix that cannot be read gives no base. With no other, a relative link is unresolved; it
+  is not resolved against `/`, which is for a page no route renders. With another, what that one gives is
+  `inferred`.
+- A `<base href>` in a view, or in one it includes or is included by, leaves the relative links of all of
+  them unresolved (`reason: base-tag`).
+- `url('x')` and `route()` make root URLs: they are not relative.
 
 **Full URL** (`https://admin.example.test/login`). It is a local link when its host equals the domain of
 a route or fits a wildcard domain. It is then matched like an absolute path on that host. Any other host

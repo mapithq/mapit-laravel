@@ -80,10 +80,12 @@ S under a day, M a few days, L a week or more.
 | R4 | A `then:` or `using:` that is not a closure (an array callable, a variable) is not read, and neither is a `$this->booted(...)` callback in a route service provider. | `withRouting(then: [ShopRoutes::class, 'register'])` | v0.2 |
 | R5 | A `RouteServiceProvider` is read only from `app/Providers/`. When `bootstrap/providers.php` or `config/app.php` exists, it must be listed there or in `bootstrap/app.php`; with neither file, it counts. One in a module folder is not read. | `app/Modules/Shop/Providers/RouteServiceProvider.php` | v0.2 |
 | R6 | A provider's conditions and loops are not evaluated, so every branch is read as if it ran, and a group variable that an `if` assigns again gives the file once under each chain (two ids for one route). The `$namespace` property is not read: an action written as `'Controller@method'` is assumed under `App\Http\Controllers` (`inferred`). | `if (config('shop.beta')) { $this->mapBetaRoutes(); }` | v0.2 |
-| R7 | The domain of the page a link is on is not followed. A URI that a route with a domain shares with another route stays unresolved for every relative or root link, and `mapit:doctor` says there is no route for it. | `<a href="/login">` with `/login` both with no domain and on `admin.example.test` | v0.2 |
+| R7 | A relative `href` in a Vue, React or Svelte component gives an element with no edge; only Blade links and `Route::redirect()` are resolved against their page. | `<Link href="settings">` | v0.2 |
 | R8 | A full URL in a Vue, React or Svelte component gives no element, even when its host is a route domain. | `<Link href="https://admin.example.test/users">` | v0.2 |
 | R9 | A route file that loads only for a certain host is missed by a runtime scan without `--host`. With `--host`, the app's boot code runs as for that host, so an app that needs a database or a real request to boot can fail (reported, plain result kept). A cached config or an `app.url` that does not read `APP_URL` keeps `request()` on the old host (warned). | `if (request()->getHost() === config('shop.panel_host'))` | — |
 | R10 | A route a `--host` run loads with the same method, domain and URI as one of the plain run, or of an earlier host, is not added and not counted: the first one stays. | two mapper files chosen by host | v0.2 |
+| R11 | A page served through more than three levels of includes takes no base or domain from the routes above the third. | a partial four includes deep | v0.2 |
+| R12 | `<base href>` is not modelled: relative links of a document that has one stay unresolved. | `<base href="/app/">` | v0.2 |
 
 ## Permissions
 

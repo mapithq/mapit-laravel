@@ -22,6 +22,7 @@ use Mapit\Inertia\Scan\ScriptCall;
 use Mapit\Inertia\Scan\SvelteReader;
 use Mapit\Inertia\Scan\VueReader;
 use Mapit\Inertia\SharedProps;
+use Mapit\Resolve\PageBases;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
@@ -108,6 +109,22 @@ final class InertiaExtractor implements Extractor
             }
         }
 
+        foreach ($includes as $include) {
+            if (! isset($owners[$include['to']])) {
+                continue;
+            }
+            $lines = array_values(array_unique($include['lines']));
+            sort($lines);
+            $graph->addEdge(new Edge(
+                $owners[$include['from']]['id'], $owners[$include['to']]['id'], EdgeType::Includes, Confidence::Certain,
+                array_map(fn (int $line): Evidence => $this->evidence($files, $include['from'], $line), $lines),
+                ['via' => $include['via']],
+            ));
+        }
+
+        // Every include is known by now, so a link can be asked on the domains of its page.
+        $bases = new PageBases($graph->nodes(), $graph->edges());
+
         foreach ($owners as $file => $owner) {
             $analysis = $this->analyze($files, $file);
             $node = $owner['node'];
@@ -128,21 +145,8 @@ final class InertiaExtractor implements Extractor
                 $key = "{$element->kind}:{$element->method}:{$element->target}";
                 $seen[$key] = ($seen[$key] ?? 0) + 1;
                 $id = "ui_element:inertia::{$owner['name']}:{$key}".($seen[$key] > 1 ? "~{$seen[$key]}" : '');
-                $this->element($files, $graph, $node, $owner['name'], $id, $element, $routes, $abilities, $locator, $kinds);
+                $this->element($files, $graph, $node, $owner['name'], $id, $element, $routes, $bases, $abilities, $locator, $kinds);
             }
-        }
-
-        foreach ($includes as $include) {
-            if (! isset($owners[$include['to']])) {
-                continue;
-            }
-            $lines = array_values(array_unique($include['lines']));
-            sort($lines);
-            $graph->addEdge(new Edge(
-                $owners[$include['from']]['id'], $owners[$include['to']]['id'], EdgeType::Includes, Confidence::Certain,
-                array_map(fn (int $line): Evidence => $this->evidence($files, $include['from'], $line), $lines),
-                ['via' => $include['via']],
-            ));
         }
     }
 
@@ -204,7 +208,7 @@ final class InertiaExtractor implements Extractor
     /**
      * @param  array<string, array{ability: string, model: string}>  $abilities
      */
-    private function element(ProjectFiles $files, Graph $graph, Node $page, string $component, string $id, ClientElement $element, RouteMatcher $routes, array $abilities, ClassLocator $locator, ClassKinds $kinds): void
+    private function element(ProjectFiles $files, Graph $graph, Node $page, string $component, string $id, ClientElement $element, RouteMatcher $routes, PageBases $bases, array $abilities, ClassLocator $locator, ClassKinds $kinds): void
     {
         $file = (string) $page->file;
         $visible = implode(' && ', array_column($element->conditions, 'expr'));
@@ -245,9 +249,13 @@ final class InertiaExtractor implements Extractor
             $graph->addNode(new Node($route, NodeType::Route, $value, null, null, $routeMeta, Confidence::Certain, $evidence));
             $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $meta));
         } elseif ($element->targetKind === ScriptCall::PATTERN && $target !== null) {
-            $match = $routes->choose($routes->matching($element->method, static fn (string $uri): bool => RoutePattern::matches($target, $uri)));
-            if (count($match->targets) === 1) {
-                $graph->addEdge(new Edge($id, array_key_first($match->targets), $type, Confidence::Inferred, $evidence, [...$meta, 'via' => 'url-pattern']));
+            $ids = $routes->matching($element->method, static fn (string $uri): bool => RoutePattern::matches($target, $uri));
+            $targets = [];
+            foreach ($bases->domains($page->id) as $domain) {
+                $targets += $routes->choose($ids, $domain)->targets;
+            }
+            if (count($targets) === 1) {
+                $graph->addEdge(new Edge($id, array_key_first($targets), $type, Confidence::Inferred, $evidence, [...$meta, 'via' => 'url-pattern']));
             }
         }
 

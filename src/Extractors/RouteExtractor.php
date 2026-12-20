@@ -230,6 +230,15 @@ final class RouteExtractor implements Extractor
         }
 
         $uri = RouteDefinition::normalizeUri((string) (parse_url($asked, PHP_URL_PATH) ?? '/'));
+        // `home` is sent as written, so the browser resolves it against the redirect's own URL: the
+        // resolver does that, as it does for a relative link on a page.
+        if ($destination !== '' && ! str_starts_with($destination, '/') && ! preg_match('#^([a-z][a-z0-9+.-]*:|[?\#\\\\])#i', $destination)) {
+            $placeholder = "route:?:{$uri}";
+            $graph->addNode(new Node($placeholder, NodeType::Route, $uri, null, null, ['uri' => $uri], Confidence::Certain, [$evidence]));
+            $graph->addEdge(new Edge($route->id(), $placeholder, EdgeType::NavigatesTo, Confidence::Certain, [$evidence], $meta + ['href' => $destination, 'relative' => true]));
+
+            return;
+        }
         $match = $matcher->match('GET', $uri, $host);
         $several = count($match->several) > RouteMatcher::MAX_TARGETS ? [] : $match->several;
         $targets = $match->targets === [] ? $several : array_keys($match->targets);

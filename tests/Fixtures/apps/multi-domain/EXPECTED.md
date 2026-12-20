@@ -12,7 +12,7 @@ the rules of the ADR, without looking at extractor output. Paths are relative to
 fixture, update the lines here in the same change.
 
 **This file describes the finished behaviour.** The scored accuracy test arrives
-with the last change of the series; until then a scan does not match this file. See
+with the last change of the series. See
 [What a scan still gets wrong](#what-a-scan-still-gets-wrong).
 
 Unless a row says otherwise, `confidence` is `certain`.
@@ -232,11 +232,8 @@ Why each row is what it is:
 
 ## What a scan still gets wrong
 
-Each change of the series removes some of these; the last one deletes this section. Matching by domain is
-done; the page's own route and domain are not followed yet.
+The nodes and links above are what a scan gives. Each change of the series removes something here; the last one
+deletes this section.
 
-- The relative links are matched as root paths: `contact-us` on `v2.products` reaches `route:GET:/contact-us`,
-  and the layout's `faq` is `certain` on `route:GET:/faq` only. No link resolves to `route:GET:/{locale}/v2/faq`.
-- Every page's domain is unknown, so `/login` and `/help` on `v2.products` and `/login` on `admin.login`
-  are unresolved placeholders.
-- `orphan`'s `about` is `certain` on the plain route.
+- `mapit:doctor` does not yet name the domain or the base in its "no route" message.
+- There is no scored accuracy test for this file yet.

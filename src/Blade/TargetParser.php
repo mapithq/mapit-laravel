@@ -39,7 +39,8 @@ final class TargetParser
         return $this->literal($value);
     }
 
-    private function literal(string $written): ?Target
+    /** @param  bool  $asWritten  the browser gets the string as it is; false for `url()`, which makes it a root URL */
+    private function literal(string $written, bool $asWritten = true): ?Target
     {
         [$value, $host, $routed] = $this->local($written) + [2 => false];
         if ($value === '' || $value[0] === '#' || str_starts_with($value, '//') || preg_match('/^[a-z][a-z0-9+.-]*:/i', $value)) {
@@ -50,9 +51,11 @@ final class TargetParser
             return new Target(Target::DYNAMIC); // the current page
         }
 
+        $relative = $asWritten && $value === $written && $value[0] !== '/' && $value[0] !== '\\';
+
         return new Target(
             $this->static?->isAsset($path) ? Target::ASSET : Target::URI, "/{$path}",
-            raw: $host === null ? null : $written, host: $host, routed: $routed,
+            raw: $host !== null || $relative ? $written : null, host: $host, routed: $routed, relative: $relative,
         );
     }
 
@@ -138,7 +141,7 @@ final class TargetParser
                 : new Target(Target::NAME, Expressions::string($first), $params),
             'url', 'secure_url' => Expressions::string($first) === null || isset($args[1])
                 ? new Target(Target::DYNAMIC)
-                : $this->literal(Expressions::string($first) === '' ? '/' : Expressions::string($first)),
+                : $this->literal(Expressions::string($first) === '' ? '/' : Expressions::string($first), asWritten: false),
             'action' => $this->action($first, $params),
             'asset', 'secure_asset', 'mix' => null,
             default => $this->helpers?->target($expr->name->getLast(), $args) ?? new Target(Target::DYNAMIC),

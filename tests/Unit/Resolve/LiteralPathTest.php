@@ -41,10 +41,20 @@ it('matches a literal path to its route however it is written', function (string
 
     expect(linkTargets($this->root, [$href]))->toBe(['route:GET:/login']);
 })->with([
-    '/login', 'login', '/login/', '/login?next=%2Fa', '/login#form', "{{ url('login') }}",
+    '/login', '/login/', '/login?next=%2Fa', '/login#form', "{{ url('login') }}",
     'http://shop.test/login', 'https://shop.test/login/?a=1', '//shop.test/login', 'HTTP://SHOP.TEST/login',
     "{{ url('http://shop.test/login') }}",
 ]);
+
+it('guesses the root for a relative path on a page no route renders', function () {
+    file_put_contents("{$this->root}/resources/views/a.blade.php", '<a href="login">x</a>');
+    $edges = array_values(array_filter(Scanner::staticOnly()->scan($this->root)->graph->edges(), fn ($e) => $e->type->value === 'navigates_to'));
+
+    expect($edges)->toHaveCount(1)
+        ->and($edges[0]->to)->toBe('route:GET:/login')
+        ->and($edges[0]->confidence->value)->toBe('inferred')
+        ->and($edges[0]->meta)->toBe(['href' => 'login', 'relative' => true, 'via' => 'assumed-root']);
+});
 
 it('treats other hosts as leaving the app', function () {
     file_put_contents("{$this->root}/.env", "APP_URL=http://shop.test\n");
