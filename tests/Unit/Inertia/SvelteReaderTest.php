@@ -37,6 +37,7 @@ it('reads use:inertia with a plain href and with options', function () {
     expect(svelteElements($source))->toBe([
         'link GET literal /orders | Orders | L1',
         'link POST literal /orders | Order | L2',
+        'link GET literal /plain | Not Inertia | L3',
     ]);
 });
 
@@ -71,3 +72,14 @@ it('treats href with a mustache inside a string as a pattern and href={x} as an 
         'link GET literal /fixed | Fixed | L3',
     ]);
 });
+
+it('reads the href of a plain anchor, and leaves `use:inertia` as it was', function (string $markup, array $elements) {
+    expect(array_map(fn ($e) => "{$e->method} {$e->targetKind} {$e->target} {$e->anchor}", SvelteReader::read($markup)))->toBe($elements);
+})->with([
+    'literal' => ['<a href="/orders">O</a>', ['GET literal /orders href']],
+    'interpolated' => ['<a href="/orders/{id}">O</a>', ['GET pattern /orders/{} href']],
+    'expression' => ['<a href={item.url}>O</a>', ['GET dynamic {item.url} href']],
+    'use:inertia' => ['<a href="/orders" use:inertia>O</a>', ['GET literal /orders ']],
+    'external' => ['<a href="https://example.com">O</a>', []],
+    'mail' => ['<a href="mailto:hello@example.com">O</a>', []],
+]);

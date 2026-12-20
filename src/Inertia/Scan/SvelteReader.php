@@ -98,6 +98,12 @@ final class SvelteReader
             return $href === null ? [] : VueReader::emit($name === 'button' ? 'button' : 'link', strtoupper($options['method'] ?? 'get'), $href, $label, $element['line'], [], [], $conditions, rewritten: $attribute === null);
         }
 
+        if ($name === 'a') {
+            $handled = array_filter(array_keys($element['attrs']), static fn (string $key): bool => in_array(explode('|', $key)[0], ['on:click', 'onclick'], true));
+
+            return $handled !== [] ? [] : VueReader::anchor(self::attribute($element, 'href', $imports), $label, $element['line'], $conditions);
+        }
+
         $events = match ($name) {
             'form' => ['on:submit', 'onsubmit'],
             'button' => ['on:click', 'onclick'],
