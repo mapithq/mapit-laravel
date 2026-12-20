@@ -81,3 +81,25 @@ it('skips an element whose props are spread and one with an absolute link', func
 
     expect(reactElements($source))->toBe(['link GET pattern /orders/{} | One | L6']);
 });
+
+it('reads the href of a plain anchor', function (string $markup, array $elements) {
+    $source = "export default function Page({ item }) {\n    return {$markup}\n}\n";
+    expect(array_map(fn ($e) => "{$e->method} {$e->targetKind} {$e->target} {$e->anchor}", ReactReader::read($source)))->toBe($elements);
+})->with([
+    'literal' => ['<a href="/orders">O</a>', ['GET literal /orders href']],
+    'template' => ['<a href={`/orders/${item.id}`}>O</a>', ['GET pattern /orders/{} href']],
+    'dynamic' => ['<a href={item.url}>O</a>', ['GET dynamic {item.url} href']],
+    'external' => ['<a href="https://example.com">O</a>', []],
+    'fragment' => ['<a href="#">O</a>', []],
+    'empty' => ['<a href="">O</a>', []],
+]);
+
+it('decides by the click handler what an anchor does', function (string $markup, array $elements) {
+    $source = "import { router } from '@inertiajs/react'\nfunction remove() { router.delete('/orders/1') }\n\nexport default function Page() {\n    return {$markup}\n}\n";
+    expect(array_map(fn ($e) => "{$e->method} {$e->target} {$e->anchor}".($e->unfollowed ? ' unfollowed' : ''), ReactReader::read($source)))->toBe($elements);
+})->with([
+    'a visit replaces the href' => ['<a href="#" onClick={remove}>D</a>', ['DELETE /orders/1 call']],
+    'an inline visit' => ["<a href=\"/x\" onClick={(e) => { e.preventDefault(); router.post('/orders') }}>D</a>", ['POST /orders call']],
+    'cancelled' => ['<a href="/orders" onClick={(e) => e.preventDefault()}>O</a>', []],
+    'a handler that may not cancel' => ['<a href="/orders" onClick={onSelect}>O</a>', ['GET /orders href unfollowed']],
+]);

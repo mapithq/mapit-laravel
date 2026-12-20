@@ -56,6 +56,17 @@ final class ReactReader
         $imports = $scan['imports'];
         $conditions = self::conditions($element, $all, $source);
 
+        if ($name === 'a') {
+            $click = $element['attrs']['onClick'] ?? null;
+            $expression = ($click[0] ?? null) === 'expr' ? $click[1] : '';
+            $calls = [];
+            if ($expression !== '') {
+                $handler = ScriptScanner::expression($expression, $element['line'], $scan['forms'], $scan['bare'], $imports);
+                $calls = $handler['calls'] ?: ($scan['functions'][$handler['handler'] ?? ''] ?? []);
+            }
+
+            return VueReader::anchor(self::attribute($element, 'href', $imports), $element['text'], $element['line'], $conditions, $click !== null, VueReader::preventsDefault($expression), $calls);
+        }
         if (in_array($name, ['Link', 'InertiaLink'], true)) {
             $href = self::attribute($element, 'href', $imports);
             if ($href === null) {

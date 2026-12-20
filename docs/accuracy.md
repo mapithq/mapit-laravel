@@ -162,7 +162,7 @@ None.
 
 # Accuracy on the `inertia-links` fixture
 
-The links of Vue, React and Svelte pages that name a file or are relative, compared with
+The links of Vue, React and Svelte pages that name a file, are relative or are plain anchors, compared with
 [EXPECTED.md](../tests/Fixtures/apps/inertia-links/EXPECTED.md). Only the edges from elements to routes
 are scored.
 
@@ -170,9 +170,9 @@ are scored.
 
 | Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
-| `navigates_to` | 18 | 18 | 18 | 0 | 0 | 11 | 100.0% | 100.0% |
-| `submits_to` | 1 | 1 | 1 | 0 | 0 | 1 | 100.0% | 100.0% |
-| **Total** | 19 | 19 | 19 | 0 | 0 | 12 | 100.0% | 100.0% |
+| `navigates_to` | 22 | 22 | 22 | 0 | 0 | 14 | 100.0% | 100.0% |
+| `submits_to` | 2 | 2 | 2 | 0 | 0 | 1 | 100.0% | 100.0% |
+| **Total** | 24 | 24 | 24 | 0 | 0 | 15 | 100.0% | 100.0% |
 
 ## Nodes
 

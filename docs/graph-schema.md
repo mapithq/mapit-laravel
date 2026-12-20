@@ -249,6 +249,17 @@ A route whose action is a Livewire component has no `controller_action`: it
 `meta.vendor` and `meta.package` and no file for a package's component). `livewire`
 is a reserved view namespace, like `component`.
 
+### Plain anchors in client components (ADR 0027, amendment)
+
+A plain `<a>` in a Vue, React or Svelte component with a path is a `ui_element` of kind `link`, numbered after the
+other elements of its component, so no existing id changes. An external, `mailto:`, `#` or `javascript:` href with no
+visit in its handler is no element. An anchor whose click is cancelled has no edge to its href: the visit its handler
+makes replaces it.
+
+| Meta | Notes |
+|---|---|
+| `handler` | `script`: the anchor has a click handler that neither cancels the click nor is followed; its edge is `inferred` |
+
 ### Script buttons (ADR 0039)
 
 A `<button>` that no form or Livewire handles is a `ui_element` of kind `button` and method `JS`. Its target is the

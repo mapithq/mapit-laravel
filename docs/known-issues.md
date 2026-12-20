@@ -86,8 +86,9 @@ S under a day, M a few days, L a week or more.
 | R9 | A route file that loads only for a certain host is missed by a runtime scan without `--host`. With `--host`, the app's boot code runs as for that host, so an app that needs a database or a real request to boot can fail (reported, plain result kept). A cached config or an `app.url` that does not read `APP_URL` keeps `request()` on the old host (warned). | `if (request()->getHost() === config('shop.panel_host'))` | — |
 | R10 | A route a `--host` run loads with the same method, domain and URI as one of the plain run, or of an earlier host, is not added and not counted: the first one stays. | two mapper files chosen by host | v0.2 |
 | R11 | A page served through more than three levels of includes takes no base or domain from the routes above the third. | a partial four includes deep | v0.2 |
-| R12 | `<base href>` is not modelled: relative links of a document that has one stay unresolved. In a Vue, React or Svelte component the Inertia root view's `<base href>` is not seen yet, so those links are resolved as if it had none. | `<base href="/app/">` | v0.2 |
+| R12 | `<base href>` is not modelled: relative links of a document that has one stay unresolved. In a Vue, React or Svelte component only plain `<a>` anchors are affected, when the Inertia root view (`@inertia`, `<x-inertia::app>`) is part of such a document; which root view renders a page is not known, so one is enough. `<Link>` and `router.*` resolve against the current URL. | `<base href="/app/">` | v0.2 |
 | R13 | A bare relative `href` on `<Link>`, `<Form>` or `use:inertia={{ href }}` goes elsewhere with `@inertiajs/core` 2.0.15 to 3.9 on a nested page. Mapit does not read the installed version: it draws the browser's destination, `inferred`. | `<Link href="settings">` on `/admin/users` visits `/admin/admin/settings` | — |
+| R14 | `router.on()` listeners are not read: they run for every visit, not for an element a person uses. | `router.on('before', …)` | — |
 
 ## Permissions
 
@@ -105,7 +106,7 @@ S under a day, M a few days, L a week or more.
 | V1 | `index.html` contains the app's absolute path, for the "open in editor" links (ADR 0013). A future "shareable report" mode must strip it, and review source snippets and other app details, before a file is meant to leave the machine. | any `index.html` | v0.2 (shareable report) |
 | I11 | A Vue element whose props are spread, whose tag is dynamic or whose handler is passed through `v-bind` is skipped. | `<component :is="Link">`, `<Link v-bind="props">` | v0.2 | M |
 | I12 | `form.submit(method, url)`, a `useForm` form held in a store, and `this.$inertia.form()` are not followed; neither is a handler imported from another module. | `import { save } from './save'` | v0.2 | M |
-| I13 | A plain `<a href>` and `router.on()` listeners are not read; `<Link>` inside a loop over a literal array is one element, not one per item. | `<a href="/orders">` | v0.2 | S |
+| I13 | `<Link>` inside a loop over a literal array is one element, not one per item. | `v-for="item in [a, b]"` | v0.2 | S |
 | I14 | `authorized_by` is only read for a `share()` key set to `can('ability', Model::class)` and used as `$page.props.<path>` in `v-if`. A `can` object built in a helper, or a check on `$page.props.user.role`, is only `meta.visible_if`. | `v-if="$page.props.auth.is_admin"` | v0.2 | M |
 | I15 | The Node parser path of ADR 0026 is not built; a page read only by the PHP scanner says `meta.scan = php`. | — | if JSX or Svelte need it | L |
 | I16 | React: JSX is found by its tags, not parsed. A `<` in a string or comment of the script can look like a tag, and a condition is only read when it is the `{cond && (` or `{cond ? (` right before the element; an `if` that returns early, or `cond && <Link/>` without braces, is not. | `if (!user) return null` | v0.2 | M |

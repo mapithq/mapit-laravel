@@ -32,3 +32,20 @@ builds URLs with Ziggy (`route('orders.show', id)`) or Wayfinder (`import { stor
 
 Components outside `resources/js` and dynamic tags (`<component :is>`) are not followed
 (known-issues). The suffix match can pick the wrong one of several apps' routes only when exactly one name ends with it.
+
+## Amendment: plain anchors (2026-12-20)
+
+`<a>` is read in Vue, React and Svelte files, its `href` as `<Link href>` is. External URLs, `mailto:`, `#`,
+`javascript:` and an empty `href` give nothing. What the click handler does decides the rest:
+
+| The `<a>` | Result |
+|---|---|
+| no click handler | `link` element and edge |
+| the handler visits a URL | elements from the calls; the `href` is ignored |
+| cancels the click (`.prevent`, `preventDefault`) and visits nothing | no element |
+| any other click handler | element with an `inferred` edge to the `href`, `meta.handler: script` |
+
+A `preventDefault` inside a named function is not seen. Elements from anchors are numbered after all other elements
+of their file, so no existing id changes. An anchor follows `<base href>` and an Inertia visit does not: when a view
+with `@inertia` or `<x-inertia::app>` is part of a document with `<base href>`, relative anchors are unresolved
+(`reason: base-tag`) and other relative links resolve as before. `router.on()` listeners are not read.

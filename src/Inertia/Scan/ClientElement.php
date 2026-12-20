@@ -13,6 +13,8 @@ final readonly class ClientElement
      * @param  list<string>  $only
      * @param  list<array{expr: string, line: int}>  $conditions  the `v-if` / `{#if}` it sits under, outermost first
      * @param  bool  $rewritten  Inertia rewrites the target before visiting it: `<Link>`, `<Form>`, `use:inertia={{ href }}`
+     * @param  string|null  $anchor  set for an element of an `<a>`: `href` when its link is followed, `call` when its handler visits
+     * @param  bool  $unfollowed  the `<a>` has a click handler that visits nothing and may or may not cancel the click
      */
     public function __construct(
         public string $kind,
@@ -26,5 +28,7 @@ final readonly class ClientElement
         public array $conditions = [],
         public bool $methodGuessed = false,
         public bool $rewritten = false,
+        public ?string $anchor = null,
+        public bool $unfollowed = false,
     ) {}
 }

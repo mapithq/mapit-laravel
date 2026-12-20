@@ -103,7 +103,7 @@ it('links every relative href exactly as the ground truth says', function () {
     sort($want);
     sort($got);
 
-    expect($rows)->toHaveCount(16)
+    expect($rows)->toHaveCount(21)
         ->and($got)->toBe($want);
 });
 
@@ -111,11 +111,24 @@ it('says what a relative link was resolved against, and keeps its mark out of th
     $edges = [];
     foreach (scanInertiaLinks()->graph->edges() as $edge) {
         $edges[$edge->from][$edge->to] = $edge->meta;
-        expect($edge->meta)->not->toHaveKey('rewritten');
+        expect($edge->meta)->not->toHaveKey('rewritten')->not->toHaveKey('anchor')->not->toHaveKey('unfollowed');
     }
     $users = 'ui_element:inertia::Admin/Users:link:GET:';
 
     expect($edges["{$users}settings"]['route:GET:/admin/settings'])->toMatchArray(['href' => 'settings', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
         ->and($edges["{$users}reports/{}"]['route:GET:/admin/reports/{report}'])->toMatchArray(['href' => 'reports/{}', 'relative' => true, 'base_route' => 'route:GET:/admin/users'])
         ->and($edges)->not->toHaveKey("{$users}{}/edit");
+});
+
+it('emits nothing for router.on(), an external anchor or a cancelled click', function () {
+    $ids = [];
+    foreach (scanInertiaLinks()->graph->nodes() as $node) {
+        if (str_starts_with($node->id, 'ui_element:inertia::Admin/Users:')) {
+            $ids[] = $node->id;
+        }
+    }
+    $all = implode("\n", $ids);
+
+    expect($all)->not->toContain('example.com')->not->toContain('POST:/admin/settings')->not->toContain('GET:#')
+        ->and(array_filter($ids, fn (string $id): bool => str_contains($id, 'GET:/admin/settings')))->toHaveCount(1);
 });

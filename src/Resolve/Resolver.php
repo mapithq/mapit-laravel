@@ -83,10 +83,16 @@ final class Resolver
             $resolved->addNode(new Node($id, NodeType::Route, $target->label, $target->file, $target->line, $target->meta, $target->confidence, $evidence));
         }
 
+        $documents = new PageBases($graph->nodes(), $graph->edges(), $files);
         foreach ($graph->edges() as $edge) {
             $from = Node::canonicalId($edge->from);
             $to = Node::canonicalId($edge->to);
             $match = $linked[$edge->id()] ?? null;
+            // The relative pattern of an anchor already names its route; a `<base href>` takes it away (ADR 0027, amendment).
+            if (($edge->meta['anchor'] ?? false) === true && ! str_starts_with($to, 'route:?:')
+                && ($page = $documents->pageOf($edge->from)) !== null && $documents->hasBaseTag($page)) {
+                continue;
+            }
             if (isset($assets[$to]) && $match === null) {
                 continue;
             }
@@ -102,7 +108,7 @@ final class Resolver
 
                 $confidence = $edge->confidence;
                 $meta = $edge->meta;
-                unset($meta['mixed'], $meta['rewritten']);
+                unset($meta['mixed'], $meta['rewritten'], $meta['anchor'], $meta['unfollowed']);
                 $evidence = $edge->evidence;
                 if (isset($byName[$from]) || isset($byName[$to])) {
                     // An edge through a ternary or an app helper keeps its confidence: finding the route by name does not settle
@@ -126,6 +132,11 @@ final class Resolver
                 if ($match !== null) {
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
                     $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
+                }
+
+                // A click handler may cancel the link: finding its route does not settle that (ADR 0027, amendment).
+                if (($edge->meta['unfollowed'] ?? false) === true) {
+                    $confidence = Confidence::Inferred;
                 }
 
                 $resolved->addEdge(new Edge($newFrom, $newTo, $edge->type, $confidence, $evidence, $meta));
@@ -363,7 +374,9 @@ final class Resolver
             return [array_map(static fn (?string $domain): array => $ask($uri, $domain), $domains), null, null];
         }
 
-        if ($page !== null && $pages->hasBaseTag($page)) {
+        // An Inertia visit resolves against the current URL; only an anchor follows `<base href>` (ADR 0027, amendment).
+        $visit = $page !== null && str_contains($page, 'inertia::') && ($edge->meta['anchor'] ?? false) !== true;
+        if ($page !== null && ! $visit && $pages->hasBaseTag($page)) {
             return [[], null, 'base-tag'];
         }
         $bases = match (true) {

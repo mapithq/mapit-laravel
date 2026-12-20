@@ -1,9 +1,11 @@
 <?php
 
+use Mapit\Doctor\Doctor;
 use Mapit\Graph\Edge;
 use Mapit\Graph\EdgeType;
 use Mapit\Scanner;
 use Mapit\ScanResult;
+use Mapit\Support\ProjectFiles;
 
 /*
  * Relative hrefs, and root paths on a page of a known domain (ADR 0034). The `multi-domain` fixture is
@@ -237,4 +239,103 @@ it('matches a relative pattern against the base of the page, and only when one r
     'no route under the base' => ['/users', '<Link :href="`reports/${id}`">R</Link>', null],
     'a leading hole may be a whole URL' => ['/admin/users', '<Link :href="`${base}/${id}`">R</Link>', null],
     'only a query' => ['/admin/users', '<Link :href="`?page=${id}`">R</Link>', null],
+]);
+
+/**
+ * A Vue page at `/admin/users` whose template is `$markup`.
+ *
+ * @param  array<string, string>  $files  more files
+ */
+function anchorApp(object $test, string $markup, array $files = []): ScanResult
+{
+    return relativeApp($test, <<<'PHP'
+        Route::inertia('/admin/users', 'Page');
+        Route::get('/admin/settings', fn () => 'ok')->name('admin.settings');
+        Route::get('/admin/reports/{id}', fn () => 'ok');
+        PHP, $files + [
+        'composer.json' => '{"require": {"laravel/framework": "^12.0", "inertiajs/inertia-laravel": "^2.0"}}',
+        'package.json' => '{"dependencies": {"@inertiajs/vue3": "^2.0"}}',
+        'resources/js/Pages/Page.vue' => "<script setup>\nimport { Link } from '@inertiajs/vue3'\nfunction track() {}\n</script>\n\n<template>\n    {$markup}\n</template>\n",
+    ]);
+}
+
+it('keeps the edge of an anchor with an unread click handler inferred, however its route is found', function (string $markup) {
+    $scan = anchorApp($this, $markup);
+    $links = relativeLinks($scan);
+
+    expect($links)->toHaveCount(1)
+        ->and(reset($links))->toStartWith('inferred')
+        ->and(array_key_first($links))->toEndWith('|route:GET:/admin/settings');
+    foreach ($scan->graph->edges() as $edge) {
+        expect($edge->meta)->not->toHaveKey('unfollowed')->not->toHaveKey('anchor');
+    }
+    $elements = array_values(array_filter($scan->graph->nodes(), static fn ($node): bool => str_starts_with($node->id, 'ui_element:')));
+    expect($elements[0]->meta['handler'])->toBe('script');
+})->with([
+    'a root path' => ['<a href="/admin/settings" @click="track">S</a>'],
+    'a route name' => ['<a :href="route(\'admin.settings\')" @click="track">S</a>'],
+    'a relative href' => ['<a href="settings" @click="track">S</a>'],
+]);
+
+it('numbers anchors after the other elements, so no id changes', function () {
+    $scan = anchorApp($this, "<a href=\"/admin/settings\">A</a>\n    <Link href=\"/admin/settings\">L</Link>");
+    $labels = [];
+    foreach ($scan->graph->nodes() as $node) {
+        if (str_starts_with($node->id, 'ui_element:')) {
+            $labels[$node->id] = $node->label;
+        }
+    }
+
+    expect($labels)->toBe([
+        'ui_element:inertia::Page:link:GET:/admin/settings' => 'L',
+        'ui_element:inertia::Page:link:GET:/admin/settings~2' => 'A',
+    ]);
+});
+
+it('no longer reports a route that only a plain anchor reaches as orphaned', function () {
+    $orphans = fn (ScanResult $scan): string => implode("\n", array_map(
+        fn ($p): string => $p->message,
+        array_filter((new Doctor)->diagnose($scan->graph, $scan->metadata['unresolved'], ProjectFiles::for($this->root)), fn ($p): bool => $p->code === 'orphaned_route'),
+    ));
+
+    expect($orphans(anchorApp($this, '<a href="/admin/settings">S</a>')))->not->toContain('/admin/settings');
+});
+
+it('reports an orphaned route when nothing links to it, anchor or not', function () {
+    $scan = anchorApp($this, '<p>Nothing to click</p>');
+    $orphans = array_filter((new Doctor)->diagnose($scan->graph, $scan->metadata['unresolved'], ProjectFiles::for($this->root)), fn ($p): bool => $p->code === 'orphaned_route');
+
+    expect(implode("\n", array_map(fn ($p): string => $p->message, $orphans)))->toContain('/admin/settings');
+});
+
+it('takes `<base href>` of the Inertia root view from anchors only', function (string $view, array $more, bool $based) {
+    $scan = anchorApp($this, implode("\n    ", [
+        '<a href="settings">A</a>',
+        '<a :href="`reports/${id}`">P</a>',
+        '<a href="/admin/settings">R</a>',
+        '<Link href="./settings">L</Link>',
+    ]), ['resources/views/app.blade.php' => $view] + $more);
+    $from = [];
+    foreach (array_keys(relativeLinks($scan)) as $edge) {
+        if (! str_contains($edge, '|route:?:')) {
+            $from[] = str_replace('ui_element:inertia::Page:link:GET:', '', explode('|', $edge)[0]);
+        }
+    }
+    sort($from);
+    $reasons = array_column(array_column($scan->metadata['unresolved'], 'target'), 'reason');
+
+    expect($from)->toBe($based ? ['./settings', '/admin/settings'] : ['./settings', '/admin/settings', 'reports/{}', 'settings'])
+        ->and($reasons)->toBe($based ? ['base-tag'] : []);
+})->with([
+    'the directive' => ['<head><base href="/app/">@inertiaHead</head><body>@inertia</body>', [], true],
+    'the component' => ['<head><base href="/app/"></head><body><x-inertia::app /></body>', [], true],
+    'a parent layout' => [
+        "@extends('layouts.base')\n@section('body') @inertia @endsection",
+        ['resources/views/layouts/base.blade.php' => '<head><base href="/app/"></head><body>@yield(\'body\')</body>'],
+        true,
+    ],
+    'no base' => ['<head>@inertiaHead</head><body>@inertia</body>', [], false],
+    'a commented base' => ['<head>{{-- <base href="/app/"> --}}</head><body>@inertia</body>', [], false],
+    'only the head directive' => ['<head><base href="/app/">@inertiaHead</head>', [], false],
+    'a base in another document' => ['<body>@inertia</body>', ['resources/views/mail.blade.php' => '<base href="/app/">'], false],
 ]);

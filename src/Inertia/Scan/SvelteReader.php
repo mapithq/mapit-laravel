@@ -98,6 +98,26 @@ final class SvelteReader
             return $href === null ? [] : VueReader::emit($name === 'button' ? 'button' : 'link', strtoupper($options['method'] ?? 'get'), $href, $label, $element['line'], [], [], $conditions, rewritten: $attribute === null);
         }
 
+        if ($name === 'a') {
+            $handled = $cancels = false;
+            $calls = [];
+            foreach ($element['attrs'] as $key => $value) {
+                $modifiers = explode('|', $key);
+                if (! in_array(array_shift($modifiers), ['on:click', 'onclick'], true)) {
+                    continue;
+                }
+                $handled = true; // `on:click` with no value hands the event to the parent
+                $expression = is_string($value) ? self::unwrap($value) : '';
+                $cancels = $cancels || in_array('preventDefault', $modifiers, true) || VueReader::preventsDefault($expression);
+                if ($expression !== '') {
+                    $handler = ScriptScanner::expression($expression, $element['line'], $forms, $bare, $imports);
+                    array_push($calls, ...($handler['calls'] ?: ($functions[$handler['handler'] ?? ''] ?? [])));
+                }
+            }
+
+            return VueReader::anchor(self::attribute($element, 'href', $imports), $label, $element['line'], $conditions, $handled, $cancels, $calls);
+        }
+
         $events = match ($name) {
             'form' => ['on:submit', 'onsubmit'],
             'button' => ['on:click', 'onclick'],

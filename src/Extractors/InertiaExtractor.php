@@ -125,7 +125,7 @@ final class InertiaExtractor implements Extractor
         }
 
         // Every include is known by now, so a link can be asked on the domains of its page.
-        $bases = new PageBases($graph->nodes(), $graph->edges(), $files);
+        $bases = new PageBases($graph->nodes(), $graph->edges());
 
         foreach ($owners as $file => $owner) {
             $analysis = $this->analyze($files, $file);
@@ -143,7 +143,10 @@ final class InertiaExtractor implements Extractor
             }
 
             $seen = [];
-            foreach ($analysis->elements as $element) {
+            // Anchors are numbered after the other elements of the file, so reading them changes no id.
+            $elements = [...array_filter($analysis->elements, static fn (ClientElement $e): bool => $e->anchor === null),
+                ...array_filter($analysis->elements, static fn (ClientElement $e): bool => $e->anchor !== null)];
+            foreach ($elements as $element) {
                 $key = "{$element->kind}:{$element->method}:{$element->target}";
                 $seen[$key] = ($seen[$key] ?? 0) + 1;
                 $id = "ui_element:inertia::{$owner['name']}:{$key}".($seen[$key] > 1 ? "~{$seen[$key]}" : '');
@@ -232,6 +235,7 @@ final class InertiaExtractor implements Extractor
                 'target' => $element->target, 'target_kind' => $asset ? 'asset' : $element->targetKind, 'visible_if' => $visible,
                 'path' => $asset ? $target : null, 'file' => $asset ? $static->file($target) : null,
                 'method_guessed' => $element->methodGuessed ? true : null,
+                'handler' => $element->unfollowed ? 'script' : null,
             ], static fn ($value): bool => $value !== null && $value !== ''),
             Confidence::Certain, $evidence,
         ));
@@ -239,6 +243,8 @@ final class InertiaExtractor implements Extractor
 
         $type = $element->kind === 'form' || $element->method !== 'GET' ? EdgeType::SubmitsTo : EdgeType::NavigatesTo;
         $meta = $element->only === [] ? [] : ['only' => $element->only];
+        // Only for the resolver, which removes them: the edge stays `inferred` however its route is found.
+        $marks = $element->unfollowed ? ['unfollowed' => true] : [];
         if ($element->targetKind === ScriptCall::LITERAL && $target !== null) {
             $route = $element->method === 'GET' ? "route:?:{$target}" : "route:?:{$element->method}:{$target}";
             // `asset`: the resolver drops the edge and this placeholder when no route has the URI.
@@ -250,8 +256,9 @@ final class InertiaExtractor implements Extractor
             $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [
                 ...$meta, ...($asset ? ['asset' => true] : []),
                 ...($relative ? ['href' => $element->target, 'relative' => true] : []),
-                // Only for the resolver, which removes it (ADR 0034, amendment).
+                // Only for the resolver, which removes them (ADR 0034 and 0027, amendments).
                 ...($relative && $element->rewritten ? ['rewritten' => true] : []),
+                ...($relative && $element->anchor === 'href' ? ['anchor' => true] : []), ...$marks,
             ]));
         } elseif (in_array($element->targetKind, [ScriptCall::ROUTE, ScriptCall::ACTION], true)) {
             // By name or by action: the resolver finds the route, as it does for Blade's route() and action().
@@ -262,7 +269,7 @@ final class InertiaExtractor implements Extractor
                     ? ["route:?:{$value}", ['name' => $value, 'suffix' => true]]
                     : ["route:?:{$element->method}:{$value}", ['name' => $value, 'method' => $element->method, 'suffix' => true]]);
             $graph->addNode(new Node($route, NodeType::Route, $value, null, null, $routeMeta, Confidence::Certain, $evidence));
-            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, $meta));
+            $graph->addEdge(new Edge($id, $route, $type, Confidence::Certain, $evidence, [...$meta, ...$marks]));
         } elseif ($element->targetKind === ScriptCall::PATTERN && $target !== null) {
             $ids = $routes->matching($element->method, static fn (string $uri): bool => RoutePattern::matches($target, $uri));
             $targets = [];
@@ -280,6 +287,8 @@ final class InertiaExtractor implements Extractor
                 $graph->addEdge(new Edge($id, (string) array_key_first($targets), $type, Confidence::Inferred, $evidence, [
                     ...$meta, 'href' => $element->target, 'relative' => true,
                     ...($base === null ? ['via' => 'assumed-root'] : ['via' => 'url-pattern', 'base_route' => $base]),
+                    // Only for the resolver: a `<base href>` takes this edge away from an anchor.
+                    ...($element->anchor === 'href' ? ['anchor' => true] : []),
                 ]));
             }
         }
@@ -297,16 +306,11 @@ final class InertiaExtractor implements Extractor
 
     /**
      * The routes a relative pattern fits, resolved against each route that serves the page; with none, against `/`.
-     * None for a document with a `<base href>`, which Mapit does not model.
      *
      * @return array<string, string|null> route id => the route it was resolved against
      */
     private function relativeMatches(string $page, string $method, string $pattern, RouteMatcher $routes, PageBases $bases): array
     {
-        if ($bases->hasBaseTag($page)) {
-            return [];
-        }
-
         $found = [];
         foreach ($bases->of($page) ?: [['route' => null, 'uri' => '/', 'domain' => null]] as $base) {
             if ($base['uri'] === null) {

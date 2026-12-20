@@ -68,6 +68,9 @@ final class VueReader
         $name = strtolower($element['name']);
         $conditions = self::conditions($element, $all);
 
+        if ($element['name'] === 'a') {
+            return self::anchor(self::attribute($element, 'href', $imports), self::text($element['text']), $element['line'], $conditions, ...self::click($element, $forms, $functions, $imports));
+        }
         if (in_array($name, self::LINKS, true)) {
             return self::link($element, $conditions, $imports);
         }
@@ -146,6 +149,74 @@ final class VueReader
     }
 
     /**
+     * What an `<a>` is (ADR 0027, amendment). Visits in its click handler replace the `href`; a click that is
+     * cancelled and visits nothing follows nothing; after any other handler the `href` may or may not be followed.
+     *
+     * @param  array{0: string, 1: string}|null  $href
+     * @param  list<array{expr: string, line: int}>  $conditions
+     * @param  bool  $handled  whether it has a click handler
+     * @param  bool  $cancels  whether that handler cancels the click
+     * @param  list<ScriptCall>  $calls  the visits of that handler
+     * @return list<ClientElement>
+     */
+    public static function anchor(?array $href, string $label, int $line, array $conditions, bool $handled = false, bool $cancels = false, array $calls = []): array
+    {
+        $found = [];
+        foreach ($calls as $call) {
+            array_push($found, ...self::emit('link', $call->method, [$call->urlKind, $call->url], $label, $line, [$call->line], $call->only, $conditions, $call->explicit, anchor: 'call'));
+        }
+        if ($calls !== [] || $cancels || $href === null || (in_array($href[0], [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && $href[1] === '')) {
+            return $found;
+        }
+
+        return self::emit('link', 'GET', $href, $label, $line, [], [], $conditions, anchor: 'href', unfollowed: $handled);
+    }
+
+    /**
+     * The click of an `<a>`: `@click`, `@click.prevent`. A handler for another button or a key held down does not
+     * say what a plain click does.
+     *
+     * @param  array{name: string, attrs: array<string, string|true>, line: int, parent: int|null, text: string, index: int}  $element
+     * @param  list<string>  $forms
+     * @param  array<string, list<ScriptCall>>  $functions
+     * @param  array<string, array{imported: string, spec: string, line: int}>  $imports
+     * @return array{handled: bool, cancels: bool, calls: list<ScriptCall>}
+     */
+    private static function click(array $element, array $forms, array $functions, array $imports): array
+    {
+        $handled = $cancels = false;
+        $calls = [];
+        foreach ($element['attrs'] as $key => $value) {
+            if (! preg_match('/^(?:@|v-on:)click((?:\.[\w-]+)*)$/', $key, $m)) {
+                continue;
+            }
+            $modifiers = explode('.', ltrim($m[1], '.'));
+            if (array_intersect($modifiers, ['middle', 'right', 'ctrl', 'meta', 'shift', 'alt']) !== []) {
+                continue;
+            }
+            $prevents = in_array('prevent', $modifiers, true);
+            $expression = is_string($value) ? trim($value) : '';
+            if ($expression === '' && ! $prevents) {
+                continue; // `@click.stop` alone cannot cancel the link
+            }
+            $handled = true;
+            $cancels = $cancels || $prevents || self::preventsDefault($expression);
+            if ($expression !== '') {
+                $scan = ScriptScanner::expression($expression, $element['line'], $forms, [], $imports);
+                array_push($calls, ...($scan['calls'] ?: ($functions[$scan['handler'] ?? ''] ?? [])));
+            }
+        }
+
+        return ['handled' => $handled, 'cancels' => $cancels, 'calls' => $calls];
+    }
+
+    /** Only the handler's own expression is looked at: a `preventDefault` inside a named function is not seen. */
+    public static function preventsDefault(string $expression): bool
+    {
+        return preg_match('/\bpreventDefault\s*\(/', $expression) === 1;
+    }
+
+    /**
      * @param  array{0: string, 1: string}  $target  `[kind, url]`
      * @param  list<int>  $lines
      * @param  list<string>  $only
@@ -154,7 +225,7 @@ final class VueReader
      * @param  bool  $rewritten  see {@see ClientElement}
      * @return list<ClientElement>
      */
-    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true, bool $rewritten = false): array
+    public static function emit(string $kind, string $method, array $target, string $label, int $line, array $lines, array $only, array $conditions, bool $explicit = true, bool $rewritten = false, ?string $anchor = null, bool $unfollowed = false): array
     {
         [$targetKind, $url] = $target;
         if (in_array($targetKind, [ScriptCall::LITERAL, ScriptCall::PATTERN], true) && preg_match('~^(?:[a-z][a-z0-9+.-]*:|//|#)~i', $url)) {
@@ -167,7 +238,7 @@ final class VueReader
             default => $url,
         };
 
-        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit, $rewritten)];
+        return [new ClientElement($kind, $method, $targetKind, $url, $label === '' ? "{$kind} {$url}" : $label, $line, $lines, $only, $conditions, $targetKind === ScriptCall::ACTION && ! $explicit, $rewritten, $anchor, $unfollowed)];
     }
 
     /**
