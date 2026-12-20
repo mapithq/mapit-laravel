@@ -87,6 +87,8 @@ Runs when `filament/filament` 3 or later is required (ADR 0024).
 | `Filament\ResourceReader` | Model, slug, `getPages()`, `canX()` overrides. |
 | `Filament\SchemaReader` | Fields, columns, filters and actions, following the app's own helpers. |
 | `Livewire\ComponentRegistry` | Component name to class, and class to the views it renders (ADR 0039). `BladeExtractor` turns them into `includes` edges; `Resolver` reports the names with no class. |
+| `Livewire\ComponentViews` | Which components render each view; `BladeExtractor` draws `triggers` edges from it and `LivewireExtractor` follows the methods. |
+| `Extractors\LivewireExtractor` | Runs after Filament in a Livewire app: defines the methods views call with `wire:` and follows them. |
 | `Livewire\ComponentActions` | Turns a component method or closure into a followed `controller_action`; not Filament-specific. |
 
 ## Inertia adapter (`src/Extractors/InertiaExtractor.php`, `src/Inertia`)

@@ -23,6 +23,7 @@ use Mapit\Graph\Graph;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Livewire\ComponentRegistry;
+use Mapit\Livewire\ComponentViews;
 use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
@@ -56,6 +57,8 @@ final class BladeExtractor implements Extractor
     /** Null when the app does not use Livewire. */
     private ?ComponentRegistry $livewire = null;
 
+    private ?ComponentViews $componentViews = null;
+
     /** @var array<string, true> inline component templates already scanned */
     private array $inline = [];
 
@@ -77,6 +80,7 @@ final class BladeExtractor implements Extractor
         $this->components = new ClassComponents($this->locator);
         $stack = (new StackDetector)->detect($files->root());
         $this->livewire = $stack->hasLivewire ? new ComponentRegistry($files, $this->locator, $stack->livewireMajor) : null;
+        $this->componentViews = $this->livewire === null ? null : new ComponentViews($files, $this->locator, $this->livewire);
         $this->inline = [];
         $this->targets = new TargetParser(AppUrl::of($files), RouteHelpers::of($files), $this->static = StaticFiles::of($files), RouteMatcher::domainsOf($graph->nodes()));
 
@@ -221,19 +225,6 @@ final class BladeExtractor implements Extractor
                 : $this->includes($file, $scan->source, $include);
             $links = [...$links, ...$found];
         }
-        if ($unresolved !== []) {
-            $this->graph->addNode(new Node($page, NodeType::Page, $view, $file, $start, ['livewire_unresolved' => $unresolved], Confidence::Certain, [$this->evidence($scan->source, $file, $start)]));
-        }
-
-        // Grouped by the view reached, however each use named it.
-        $uses = [];
-        foreach ($links as $link) {
-            $uses[$link['view']][] = $link['include'];
-        }
-        foreach ($links as $link) {
-            $this->link($page, $link['view'], $link['evidence'], [...$link['include'], ...$this->shared($uses[$link['view']])], $link['component']);
-        }
-
         // A link to another route domain is numbered after the rest, so it never takes over the id of a
         // plain link to the same path. A `form=` button takes its `~N` after all of those (the sort is stable).
         $elements = $scan->elements;
@@ -250,7 +241,19 @@ final class BladeExtractor implements Extractor
             $key = "ui_element:{$view}:{$element->kind}:{$element->method}:{$target}";
             $seen[$key] = ($seen[$key] ?? 0) + 1;
 
-            $this->element($seen[$key] > 1 ? "{$key}~{$seen[$key]}" : $key, $view, $file, $scan->source, $element, $target);
+            $this->element($seen[$key] > 1 ? "{$key}~{$seen[$key]}" : $key, $view, $file, $scan->source, $element, $target, $unresolved);
+        }
+        if ($unresolved !== []) {
+            $this->graph->addNode(new Node($page, NodeType::Page, $view, $file, $start, ['livewire_unresolved' => $unresolved], Confidence::Certain, [$this->evidence($scan->source, $file, $start)]));
+        }
+
+        // Grouped by the view reached, however each use named it.
+        $uses = [];
+        foreach ($links as $link) {
+            $uses[$link['view']][] = $link['include'];
+        }
+        foreach ($links as $link) {
+            $this->link($page, $link['view'], $link['evidence'], [...$link['include'], ...$this->shared($uses[$link['view']])], $link['component']);
         }
     }
 
@@ -386,7 +389,8 @@ final class BladeExtractor implements Extractor
         ));
     }
 
-    private function element(string $id, string $view, string $file, BladeSource $source, ViewElement $element, string $target): void
+    /** @param  list<array<string, mixed>>  $unresolved */
+    private function element(string $id, string $view, string $file, BladeSource $source, ViewElement $element, string $target, array &$unresolved): void
     {
         $evidence = array_map(fn (int $line): Evidence => $this->evidence($source, $file, $line), $element->lines);
         $roleLines = array_column(array_filter($element->guards, static fn (array $g): bool => isset($g['condition'])), 'line');
@@ -409,12 +413,19 @@ final class BladeExtractor implements Extractor
             'guards' => $element->guards,
             'access' => RoleDirectives::rules($element->guards),
         ], static fn ($v): bool => $v !== null && $v !== []);
+        $call = $this->componentViews !== null && $element->kind === 'livewire' ? $element->meta['livewire'] : null;
+        if ($call !== null && ComponentViews::isMagic($call['action'])) {
+            $meta['livewire']['magic'] = true;
+        }
 
         $this->graph->addNode(new Node(
             $id, NodeType::UiElement, $element->label?->text ?? "{$element->kind} {$target}",
             $file, $element->lines[0], $meta, Confidence::Certain, $proof,
         ));
         $this->graph->addEdge(new Edge("page:{$view}", $id, EdgeType::Contains, Confidence::Certain, [$evidence[0]]));
+        if ($call !== null && ! ($call['computed'] ?? false) && ! ComponentViews::isMagic($call['action'])) {
+            $this->triggers($id, $view, $call['action'], $evidence[0], $unresolved);
+        }
 
         $target = $element->target;
         // A dynamic target has an edge only for what its ternary branches name.
@@ -457,6 +468,34 @@ final class BladeExtractor implements Extractor
             in_array($guard['directive'], ['auth', 'guest'], true)
                 ? $this->protectedBy($id, $guard, $at)
                 : $this->authorizedBy($id, $guard, $at);
+        }
+    }
+
+    /**
+     * The component method an element runs, in a view that a component renders. A method none of them declares is
+     * noted for the resolver to report.
+     *
+     * @param  list<array<string, mixed>>  $unresolved
+     */
+    private function triggers(string $element, string $view, string $action, Evidence $at, array &$unresolved): void
+    {
+        if (! isset($this->componentViews->all()[$view])) {
+            return;
+        }
+        $targets = $this->componentViews->targets($view, $action);
+        if ($targets['classes'] === []) {
+            $unresolved[] = ['id' => "livewire:{$view}@{$action}", 'name' => $action, 'reason' => 'no-method', 'evidence' => $at->toArray()];
+
+            return;
+        }
+
+        $confidence = $targets['inferred'] ? Confidence::Inferred : Confidence::Certain;
+        foreach ($targets['classes'] as $class) {
+            // A reference: `LivewireExtractor` defines the method.
+            $to = "controller_action:{$class}@{$action}";
+            $label = substr(strrchr('\\'.$class, '\\'), 1)."@{$action}";
+            $this->graph->addNode(new Node($to, NodeType::ControllerAction, $label, null, null, [], $confidence, [$at]));
+            $this->graph->addEdge(new Edge($element, $to, EdgeType::Triggers, $confidence, [$at]));
         }
     }
 

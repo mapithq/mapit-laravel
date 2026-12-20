@@ -57,7 +57,7 @@ S under a day, M a few days, L a week or more.
 
 | # | Issue | Example | Target |
 |---|---|---|---|
-| U2 | Livewire actions are not linked: `wire:click` / `wire:submit` are elements with no edge to the component method. | `wire:click="save"` | Livewire adapter |
+| U2 | A `wire:click` / `wire:submit` in a partial that a component's view includes, or in a component's inline template, has no edge to the method. A method a package's trait or base class provides is reported as `no-method`. | `wire:click="save"` | Livewire adapter |
 | U10 | A `type="submit"` button (or one with no type) in a partial that a parent view includes inside its `<form>` is listed as a script button (`JS`): Mapit reads one view at a time. | `@include('orders.partials.save-button')` inside `<form>` | v0.2 |
 | U11 | The handler of a script button is not followed, and a modal's contents are not linked to its toggle. A `<button>` in a component view whose tag holds `$attributes`, and an `<x-…button>` outside a form, whatever its type, give no script element. | `$('#print').on('click', ...)` | v0.2 |
 | U12 | A submit button inside a `<form>` stays with it even when its `form=` names another form, where HTML would send it. | `<form><button form="other">` | v0.2 |

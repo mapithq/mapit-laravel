@@ -123,6 +123,61 @@ final class ComponentRegistry
         return $parent !== null && $this->isFilament($parent, $depth + 1);
     }
 
+    /**
+     * A class that extends Livewire's component, through the app's own classes or, under a component namespace,
+     * through a package's.
+     */
+    public function isComponent(string $class, int $depth = 0): bool
+    {
+        $node = $depth > 5 ? null : ($this->locator->declaration($class)['node'] ?? null);
+        $parent = $node instanceof Stmt\Class_ ? $node->extends?->toString() : null;
+        if ($parent === null || str_starts_with($parent, 'Filament\\')) {
+            return false;
+        }
+        if (in_array($parent, ['Livewire\\Component', 'Livewire\\Volt\\Component'], true)) {
+            return true;
+        }
+        if ($this->locator->declaration($parent) !== null) {
+            return $this->isComponent($parent, $depth + 1);
+        }
+
+        return $this->isUnderNamespace($class);
+    }
+
+    /** Whether the class, a parent or a trait in the app declares `$method` public. */
+    public function declaresPublic(string $class, string $method, int $depth = 0): bool
+    {
+        $node = $depth > 5 ? null : ($this->locator->declaration($class)['node'] ?? null);
+        if ($node === null) {
+            return false;
+        }
+        $declared = $node->getMethod($method);
+        if ($declared !== null) {
+            return $declared->isPublic();
+        }
+        foreach ($node->getTraitUses() as $use) {
+            foreach ($use->traits as $trait) {
+                if ($this->declaresPublic($trait->toString(), $method, $depth + 1)) {
+                    return true;
+                }
+            }
+        }
+
+        return $node instanceof Stmt\Class_ && $node->extends !== null && $this->declaresPublic($node->extends->toString(), $method, $depth + 1);
+    }
+
+    private function isUnderNamespace(string $class): bool
+    {
+        $namespaces = $this->config()[0] === null ? [self::DEFAULT, self::DEFAULT_V2] : [$this->config()[0]];
+        foreach ($namespaces as $namespace) {
+            if (str_starts_with($class, $namespace.'\\')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Whether nothing between the class and `Livewire\Component` can declare `render()`. */
     private function rendersByName(string $class, int $depth = 0): bool
     {

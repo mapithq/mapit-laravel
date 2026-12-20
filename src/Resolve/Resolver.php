@@ -500,7 +500,7 @@ final class Resolver
     }
 
     /**
-     * The Livewire embeds a page could not name (ADR 0039), one entry per name; the note leaves the page.
+     * The Livewire components and methods a page could not name (ADR 0039), one entry per id; the note leaves the page.
      *
      * @param  array<string, Node>  $nodes
      */
@@ -512,14 +512,14 @@ final class Resolver
                 continue;
             }
             foreach ($node->meta['livewire_unresolved'] as $entry) {
-                $found[$entry['name']]['reason'] = $entry['reason'];
-                $found[$entry['name']]['evidence'][] = Evidence::fromArray($entry['evidence']);
+                $id = $entry['id'] ?? "livewire:{$entry['name']}";
+                $found[$id] = ['name' => $entry['name'], 'reason' => $entry['reason'], 'evidence' => [...$found[$id]['evidence'] ?? [], Evidence::fromArray($entry['evidence'])]];
             }
             $meta = array_diff_key($node->meta, ['livewire_unresolved' => true]);
             $nodes[$key] = new Node($node->id, $node->type, $node->label, $node->file, $node->line, $meta, $node->confidence, $node->evidence);
         }
-        foreach ($found as $name => $entry) {
-            $unresolved[] = new UnresolvedReference(UnresolvedReference::LIVEWIRE, "livewire:{$name}", Merge::evidence($entry['evidence'], []), null, ['by' => 'livewire', 'value' => (string) $name, 'reason' => $entry['reason']]);
+        foreach ($found as $id => $entry) {
+            $unresolved[] = new UnresolvedReference(UnresolvedReference::LIVEWIRE, (string) $id, Merge::evidence($entry['evidence'], []), null, ['by' => 'livewire', 'value' => $entry['name'], 'reason' => $entry['reason']]);
         }
     }
 

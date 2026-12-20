@@ -661,7 +661,7 @@ final class ViewScanner
                 'livewire', 'POST', null,
                 $first['label'] ?? $this->labels->attribute($token->attributes) ?? $form['hint'],
                 $form['guards'],
-                ['livewire' => ['event' => 'submit', 'action' => $form['wire']], 'section' => $form['section']],
+                ['livewire' => $this->call($token, 'submit', $form['wire']), 'section' => $form['section']],
             );
 
             return;
@@ -726,9 +726,21 @@ final class ViewScanner
         foreach (['click', 'submit'] as $event) {
             $action = $this->wireAction($token, $event);
             if ($action !== null) {
-                $this->add($token, [$line], 'livewire', 'POST', null, $this->labelOf($token, $index), ['livewire' => ['event' => $event, 'action' => $action]]);
+                $this->add($token, [$line], 'livewire', 'POST', null, $this->labelOf($token, $index), ['livewire' => $this->call($token, $event, $action)]);
             }
         }
+    }
+
+    /** @return array{event: string, action: string, computed?: true} `computed` when the name is only the start of one */
+    private function call(Token $token, string $event, string $action): array
+    {
+        foreach ($token->attributes as $name => $value) {
+            if (($name === "wire:{$event}" || str_starts_with((string) $name, "wire:{$event}.")) && preg_match('/^\s*'.preg_quote($action, '/').'\{\{/', $value) === 1) {
+                return ['event' => $event, 'action' => $action, 'computed' => true];
+            }
+        }
+
+        return ['event' => $event, 'action' => $action];
     }
 
     /** The method named by `wire:<event>[.modifiers]="method(...)"`. */
