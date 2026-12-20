@@ -53,6 +53,7 @@ final class Resolver
         $this->routes($graph, $nodes, $files, $renames, $unlinked, $byName, $bySuffix, $byAlias, $unresolved, $splits, $assets, $linked, $moved, $replaced);
         $this->pages($nodes, $files, $renames, $unlinked, $unresolved);
         $this->classes($nodes, $graph, $renames);
+        $this->livewire($nodes, $unresolved);
 
         $resolved = new Graph;
         foreach ($nodes as $key => $node) {
@@ -409,6 +410,30 @@ final class Resolver
                 $unlinked[$key] = true;
                 $unresolved[] = new UnresolvedReference(UnresolvedReference::MISSING_VIEW, $id, $node->evidence, null, ['by' => 'view', 'value' => $name]);
             }
+        }
+    }
+
+    /**
+     * The Livewire embeds a page could not name (ADR 0039), one entry per name; the note leaves the page.
+     *
+     * @param  array<string, Node>  $nodes
+     */
+    private function livewire(array &$nodes, array &$unresolved): void
+    {
+        $found = [];
+        foreach ($nodes as $key => $node) {
+            if (! isset($node->meta['livewire_unresolved'])) {
+                continue;
+            }
+            foreach ($node->meta['livewire_unresolved'] as $entry) {
+                $found[$entry['name']]['reason'] = $entry['reason'];
+                $found[$entry['name']]['evidence'][] = Evidence::fromArray($entry['evidence']);
+            }
+            $meta = array_diff_key($node->meta, ['livewire_unresolved' => true]);
+            $nodes[$key] = new Node($node->id, $node->type, $node->label, $node->file, $node->line, $meta, $node->confidence, $node->evidence);
+        }
+        foreach ($found as $name => $entry) {
+            $unresolved[] = new UnresolvedReference(UnresolvedReference::LIVEWIRE, "livewire:{$name}", Merge::evidence($entry['evidence'], []), null, ['by' => 'livewire', 'value' => (string) $name, 'reason' => $entry['reason']]);
         }
     }
 

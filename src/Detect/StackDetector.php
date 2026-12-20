@@ -24,6 +24,7 @@ final class StackDetector
         [, $filament] = $this->version('filament/filament', $composer, $lock);
         [, $inertia] = $this->version('inertiajs/inertia-laravel', $composer, $lock);
         $clients = $this->inertiaClients($js);
+        [, $livewire] = $this->version('livewire/livewire', $composer, $lock);
 
         return new Stack(
             laravelVersion: $version,
@@ -39,6 +40,7 @@ final class StackDetector
             inertiaMajor: $inertia,
             hasSvelte: isset($js['svelte']) || in_array('svelte', $clients, true),
             inertiaClients: $clients,
+            livewireMajor: $livewire,
         );
     }
 

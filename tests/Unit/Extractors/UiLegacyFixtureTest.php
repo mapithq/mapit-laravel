@@ -81,3 +81,47 @@ it('reads legacy components with what they pass and whether they are looped', fu
             ->and(array_map(static fn ($e): string => "{$e->file}:{$e->line}", $edge->evidence))->toContain($at);
     }
 });
+
+it('includes the view of every Livewire component it can name, as EXPECTED.md says', function () {
+    $rows = ExpectedGraph::fromFile(UI_LEGACY_APP.'/EXPECTED.md')->rows('includes');
+    $expected = [];
+    foreach ($rows as [$from, $to, $directive, $via, $confidence]) {
+        if ($directive === 'livewire') {
+            $expected["{$from}|{$to}"] = [$via === '—' ? null : $via, $confidence];
+        }
+    }
+    $actual = [];
+    foreach (scanUiLegacy()->edges() as $edge) {
+        if (($edge->meta['directive'] ?? null) === 'livewire') {
+            $actual["{$edge->from}|{$edge->to}"] = [$edge->meta['via'] ?? null, $edge->confidence->value];
+        }
+    }
+    ksort($expected);
+    ksort($actual);
+
+    expect($actual)->toBe($expected);
+});
+
+it('reports the embeds it cannot name, and nothing for Livewire\'s own tags', function () {
+    $rows = ExpectedGraph::fromFile(UI_LEGACY_APP.'/EXPECTED.md')->rows('unresolved');
+    $result = Scanner::staticOnly()->scan(UI_LEGACY_APP);
+
+    $expected = [];
+    foreach ($rows as [$name, $reason, $at]) {
+        if ($reason !== 'no-method') {
+            $expected[$name] = [$reason, [$at]];
+        }
+    }
+    $actual = [];
+    foreach ($result->metadata['unresolved'] as $entry) {
+        if ($entry['kind'] === 'livewire') {
+            $actual[$entry['target']['value']] = [$entry['target']['reason'], $entry['evidence']];
+        }
+    }
+    ksort($expected);
+    ksort($actual);
+
+    expect($actual)->toBe($expected)
+        ->and(array_filter($result->graph->nodes(), static fn ($n): bool => isset($n->meta['livewire_unresolved'])))->toBe([])
+        ->and(array_column(array_filter($result->metadata['problems'], static fn (array $p): bool => str_contains($p['message'], 'Livewire')), 'severity'))->toBe(['low', 'low', 'low']);
+});
