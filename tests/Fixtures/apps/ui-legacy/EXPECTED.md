@@ -10,7 +10,7 @@ fixture, update the lines here in the same change.
 
 **This file describes the finished behaviour** of script buttons, labels and Livewire. Script buttons and the
 Livewire edges arrive in separate changes; until then a scan does not match those parts. The legacy component
-cases (`@componentFirst`, class components, `passes`, `in_loop`) are added with the change that reads them.
+cases (`@componentFirst`, class components, `passes`, `in_loop`) are in `orders.summary`.
 
 Unless a row says otherwise, `confidence` is `certain`. `config/livewire.php` is absent on purpose.
 
@@ -20,13 +20,18 @@ Unless a row says otherwise, `confidence` is `certain`. `config/livewire.php` is
 
 | id | defined at |
 |---|---|
+| `page:components.order-banner` | `resources/views/components/order-banner.blade.php:1` |
+| `page:components.order-empty` | `resources/views/components/order-empty.blade.php:1` |
 | `page:components.order-row` | `resources/views/components/order-row.blade.php:1` |
+| `page:components.order-stamp` | `resources/views/components/order-stamp.blade.php:1` |
+| `page:components.order-total` | `resources/views/components/order-total.blade.php:1` |
 | `page:livewire.order-badge` | `resources/views/livewire/order-badge.blade.php:1` |
 | `page:livewire.order-history` | `resources/views/livewire/order-history.blade.php:1` |
 | `page:livewire.order-notes` | `resources/views/livewire/order-notes.blade.php:1` |
 | `page:livewire.order-search` | `resources/views/livewire/order-search.blade.php:1` |
 | `page:orders.actions` | `resources/views/orders/actions.blade.php:1` |
 | `page:orders.show` | `resources/views/orders/show.blade.php:1` |
+| `page:orders.summary` | `resources/views/orders/summary.blade.php:1` |
 | `page:livewire::App\Livewire\OrderNotes` | `app/Livewire/OrderNotes.php:8` |
 
 ### `ui_element`
@@ -114,6 +119,20 @@ No script button has a `submits_to` or `navigates_to` edge.
 
 `order-notes` is embedded twice, by name (`resources/views/orders/show.blade.php:47`) and by class (`resources/views/orders/show.blade.php:56`): the two disagree on `via`, so the edge
 has none.
+
+### `legacy_includes`
+
+The legacy component edges and their meta. `order-row` is used twice by `orders.show`, once in a loop with two slots and
+a data key and once outside with one slot, so its edge has neither `passes` nor `in_loop`.
+`order-banner-custom` does not exist, so it gives no edge.
+
+| from | to | directive | component | passes | in_loop | confidence | written at |
+|---|---|---|---|---|---|---|---|
+| `page:orders.show` | `page:components.order-row` | `component` | — | — | — | certain | `resources/views/orders/show.blade.php:4` |
+| `page:orders.summary` | `page:components.order-total` | `component` | — | `amount,currency` | `true` | certain | `resources/views/orders/summary.blade.php:2` |
+| `page:orders.summary` | `page:components.order-empty` | `component` | — | — | — | certain | `resources/views/orders/summary.blade.php:18` |
+| `page:orders.summary` | `page:components.order-banner` | `componentFirst` | — | `title,tone` | — | inferred | `resources/views/orders/summary.blade.php:22` |
+| `page:orders.summary` | `page:components.order-stamp` | `component` | `App\View\Components\OrderStamp` | `state` | — | certain | `resources/views/orders/summary.blade.php:28` |
 
 ### `triggers`
 

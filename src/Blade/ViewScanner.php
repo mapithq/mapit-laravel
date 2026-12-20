@@ -17,7 +17,11 @@ final class ViewScanner
     /** @var list<ViewElement> */
     public array $elements = [];
 
-    /** @var list<array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool}> */
+    /**
+     * `passes` is null unless the include is a component: the slot names and literal data keys it is given.
+     *
+     * @var list<array{view: string, directive: string, line: int, guards: list<array<string, mixed>>, optional: bool, inferred: bool, in_loop: bool, class: ?string, passes: ?list<string>}>
+     */
     public array $includes = [];
 
     /** @var list<string> */
@@ -36,6 +40,12 @@ final class ViewScanner
 
     /** @var list<string> */
     private array $openSections = [];
+
+    /** @var list<bool> one per open loop; false in the `@empty` branch of a `@forelse` */
+    private array $loops = [];
+
+    /** @var list<list<int>> per open `@component`, its entries in `$includes`: several for `@componentFirst`, none for a computed name */
+    private array $openComponents = [];
 
     /** @var array<string, mixed>|null the open `<form>` */
     private ?array $form = null;
@@ -139,6 +149,12 @@ final class ViewScanner
             $name === 'method' => $this->spoof(Expressions::string($args[0] ?? null)),
             $name === 'csrf' => $this->form === null ? null : $this->form['csrf'] = true,
             $name === 'livewire' => $this->livewireComponent(Expressions::string($args[0] ?? null)),
+            in_array($name, ['foreach', 'forelse', 'for', 'while'], true) => $this->loops[] = true,
+            in_array($name, ['endforeach', 'endforelse', 'endfor', 'endwhile'], true) => array_pop($this->loops),
+            $name === 'empty' => $this->emptyBranch(),
+            in_array($name, ['component', 'componentfirst'], true) => $this->component($token, $name, $args),
+            in_array($name, ['endcomponent', 'endcomponentfirst', 'endcomponentclass'], true) => array_pop($this->openComponents),
+            $name === 'slot' => $this->slot(Expressions::string($args[0] ?? null)),
             default => $this->inclusion($token, $name, $args),
         };
     }
@@ -264,6 +280,67 @@ final class ViewScanner
         }
     }
 
+    private function emptyBranch(): void
+    {
+        if ($this->loops !== []) {
+            $this->loops[array_key_last($this->loops)] = false;
+        }
+    }
+
+    /**
+     * `@component` and `@componentFirst`. A class component takes its data third, after the alias.
+     *
+     * @param  list<Expr>  $args
+     */
+    private function component(Token $token, string $name, array $args): void
+    {
+        $line = $this->source->line($token->offset);
+        $first = $args[0] ?? null;
+        $count = count($this->includes);
+
+        if ($name === 'component') {
+            $class = Expressions::className($first);
+            $this->include($class ?? Expressions::string($first), 'component', $line, class: $class, passes: $this->dataKeys($args[$class === null ? 1 : 2] ?? null));
+        } elseif ($first instanceof Expr\Array_) {
+            foreach ($first->items as $item) {
+                $this->include(Expressions::string($item->value), 'componentFirst', $line, true, true, passes: $this->dataKeys($args[1] ?? null));
+            }
+        }
+
+        $added = count($this->includes) - $count;
+        $this->openComponents[] = $added === 0 ? [] : range($count, $count + $added - 1);
+    }
+
+    /** @return list<string> the literal keys of an array of data, sorted */
+    private function dataKeys(?Expr $data): array
+    {
+        $keys = [];
+        foreach ($data instanceof Expr\Array_ ? $data->items : [] as $item) {
+            $keys[] = Expressions::string($item->key);
+        }
+
+        return $this->names($keys);
+    }
+
+    private function slot(?string $name): void
+    {
+        foreach ($this->openComponents === [] ? [] : $this->openComponents[array_key_last($this->openComponents)] as $index) {
+            $this->includes[$index]['passes'] = $this->names([...$this->includes[$index]['passes'], $name]);
+        }
+    }
+
+    /**
+     * @param  list<?string>  $names
+     * @return list<string>
+     */
+    private function names(array $names): array
+    {
+        $names = array_values(array_unique(array_filter($names, static fn (?string $name): bool => $name !== null && $name !== '')));
+        sort($names, SORT_STRING);
+
+        return $names;
+    }
+
     /** @param  list<Expr>  $args */
     private function inclusion(Token $token, string $name, array $args): void
     {
@@ -281,7 +358,6 @@ final class ViewScanner
             'includeif' => $view($args[0] ?? null, 'includeIf', true),
             'includewhen' => $view($args[1] ?? null, 'includeWhen'),
             'includeunless' => $view($args[1] ?? null, 'includeUnless'),
-            'component' => $view($args[0] ?? null, 'component'),
             'each' => [$view($args[0] ?? null, 'each'), $view($args[3] ?? null, 'each')],
             'includefirst' => ($args[0] ?? null) instanceof Expr\Array_
                 ? array_map(fn ($item) => $view($item->value, 'includeFirst', true, true), $args[0]->items)
@@ -290,7 +366,8 @@ final class ViewScanner
         };
     }
 
-    private function include(?string $view, string $directive, int $line, bool $optional = false, bool $inferred = false): void
+    /** @param  ?list<string>  $passes */
+    private function include(?string $view, string $directive, int $line, bool $optional = false, bool $inferred = false, ?string $class = null, ?array $passes = null): void
     {
         // `raw|…` is `@each`'s literal-string form, not a view.
         if ($view === null || $view === '' || str_starts_with($view, 'raw|')) {
@@ -298,6 +375,9 @@ final class ViewScanner
         }
         $this->includes[] = [
             'view' => str_replace('/', '.', $view),
+            'class' => $class,
+            'passes' => $passes,
+            'in_loop' => in_array(true, $this->loops, true),
             'directive' => $directive,
             'line' => $line,
             'guards' => $this->guards(),
