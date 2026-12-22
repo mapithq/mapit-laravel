@@ -115,3 +115,10 @@ it('keeps script buttons off the map until asked and says a Livewire view is emb
         ->toContain("meta.handler === 'script'", "meta.directive === 'livewire'")
         ->toContain("'embeds'", '‹Livewire›');
 });
+
+it('hides only script elements that lead nowhere, so a link with a tracking handler stays', function () {
+    $html = (new HtmlWriter)->render('{"nodes":[],"edges":[],"metadata":{}}', '/app');
+
+    expect($html)->toContain("e.type === 'navigates_to' || e.type === 'submits_to'")
+        ->and($html)->toContain('data.nodes.filter(n => isScriptButton(n.id)).length');
+});
