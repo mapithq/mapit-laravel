@@ -33,6 +33,12 @@
                 "description": "Scheme used with --host: http (default) or https",
                 "takes_value": true,
                 "default": null
+            },
+            {
+                "name": "no-static-fallback",
+                "description": "Do not add the routes of route files the router did not register (read from the code, inferred)",
+                "takes_value": false,
+                "default": null
             }
         ]
     },

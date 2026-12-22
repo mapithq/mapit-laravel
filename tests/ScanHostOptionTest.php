@@ -311,14 +311,35 @@ it('loads the guarded routes in a real child process', function () {
 
     $plain = $scan();
     expect($plain['status'])->toBe(0)
-        ->and($plain['routes'])->not->toHaveKey('route:GET:/panel/orders');
+        // The plain run does not load the file; the static fallback adds its routes, marked.
+        ->and($plain['routes']['route:GET:/panel/orders']['meta'])->toMatchArray(['not_registered_at_runtime' => true])
+        ->and($plain['routes']['route:GET:/panel/orders']['meta'])->not->toHaveKey('read_with_host')
+        ->and($plain['report']['route_fallback'])->toBe(['files' => 2, 'routes' => 3]);
+
+    // The text run says what was added, and suggests --host because the panel file is guarded by a host check.
+    $text = function (string ...$options) use ($app, $own): string {
+        $process = new SymfonyProcess([PHP_BINARY, '-d', "auto_prepend_file=\"{$own}\"", 'artisan', 'mapit:scan', ...$options], $app, ['APP_URL' => false, 'APP_ENV' => false, 'APP_KEY' => false, 'DB_CONNECTION' => false]);
+        $process->setTimeout(120)->run();
+
+        return $process->getOutput().$process->getErrorOutput();
+    };
+    expect($text())->toContain('3 route(s) in 2 route file(s) were not registered in this run', 'any condition', 'scan with --host=<host>', '--no-static-fallback')
+        ->and($text('--no-static-fallback'))->not->toContain('were not registered in this run');
+
+    $off = $scan('--no-static-fallback');
+    expect($off['routes'])->not->toHaveKey('route:GET:/panel/orders')
+        ->and($off['report'])->not->toHaveKey('route_fallback');
 
     $panel = $scan('--host=panel.shop.test');
     expect($panel['status'])->toBe(0)
         ->and($panel['report']['host_runs'][0])->toMatchArray(['ok' => true, 'new_routes' => 2, 'warnings' => []])
         ->and($panel['routes']['route:GET:/panel/orders']['meta']['read_with_host'])->toBe('panel.shop.test')
+        ->and($panel['routes']['route:GET:/panel/orders']['meta'])->not->toHaveKey('not_registered_at_runtime')
+        // The api file is still not loaded: only the file the host loaded is left out of the fallback.
+        ->and($panel['report']['route_fallback'])->toBe(['files' => 1, 'routes' => 1])
+        ->and($panel['routes']['route:GET:/api/orders']['meta'])->toMatchArray(['not_registered_at_runtime' => true])
         ->and($panel['routes']['route:GET:/']['meta'])->not->toHaveKey('read_with_host')
-        ->and(file($this->out.'/seen.txt', FILE_IGNORE_NEW_LINES))->toBe(['plain', 'plain', 'panel.shop.test']);
+        ->and(file($this->out.'/seen.txt', FILE_IGNORE_NEW_LINES))->toBe(['plain', 'plain', 'plain', 'plain', 'plain', 'panel.shop.test']);
 
     $api = $scan('--host=api.shop.test');
     expect($api['report']['host_runs'][0])->toMatchArray(['ok' => true, 'new_routes' => 1])

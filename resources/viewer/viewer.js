@@ -37,7 +37,7 @@ const META_TEXT = {
   casts: 'Casts', interface: 'Interface', slug: 'Slug', model: 'Model', path: 'Path', features: 'Features', tasks: 'Tasks',
   authorize: 'Authorize', guarded: 'Guarded', morph_to: 'Morph relations', broadcasts: 'Broadcasts', method_guessed: 'HTTP verb guessed',
   livewire: 'Livewire component', filament: 'Filament', layout: 'Layout', sections: 'Sections', roles: 'Roles', group: 'Group',
-  plain_php: 'Plain PHP view (not scanned)', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
+  plain_php: 'Plain PHP view (not scanned)', not_registered_at_runtime: 'Not registered in this run', not_registered_reason: 'Why it is not registered', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
 };
 const plainValue = value => value === true ? 'yes' : value === false ? 'no' : text(value);
 
@@ -83,7 +83,10 @@ const $ = id => document.getElementById(id);
 const dot = type => el('span', { class: 'dot', style: 'background:' + (COLORS[type] || '#888'), title: type });
 /* A route that answers on one domain only says so: two `/login` routes on different domains must not look alike. */
 const domainChip = node => node.type === 'route' && !node.meta.unresolved && typeof node.meta.domain === 'string' && node.meta.domain ? el('span', { class: 'domain', title: 'This route answers only on ' + node.meta.domain }, node.meta.domain) : null;
-const label = node => el('bdi', { dir: 'auto', title: node.meta.label_key ? 'Text for the key ' + node.meta.label_key : node.meta.label_expr ? 'Text built in code: ' + node.meta.label_expr : null }, node.label, domainChip(node) ? ' ' : null, domainChip(node));
+/* A route read from the code only: the router of this run did not register it (the static fallback, ADR 0042). */
+const unregisteredChip = node => node.type === 'route' && node.meta.not_registered_at_runtime === true
+  ? el('span', { class: 'unregistered', title: 'Read from the code: the router did not register this route in this run' + (node.meta.condition ? ' (loaded under ' + node.meta.condition + ')' : '') }, 'not registered in this run') : null;
+const label = node => el('bdi', { dir: 'auto', title: node.meta.label_key ? 'Text for the key ' + node.meta.label_key : node.meta.label_expr ? 'Text built in code: ' + node.meta.label_expr : null }, node.label, domainChip(node) ? ' ' : null, domainChip(node), unregisteredChip(node) ? ' ' : null, unregisteredChip(node));
 const nodeLink = (id, extra) => {
   const n = nodes.get(id);
   return el('button', { type: 'button', class: 'link ' + dim(id) + (n.confidence === 'inferred' ? 'inferred ' : '') + (extra || ''), 'data-id': id, title: n.type + (n.file ? ' · ' + n.file + (n.line ? ':' + n.line : '') : ''), onclick: () => select(id) }, label(n));
@@ -261,6 +264,7 @@ function graphStyle() {
   const v = name => css.getPropertyValue(name).trim();
   return [
     { selector: 'node', style: { 'background-color': 'data(color)', label: 'data(label)', color: v('--text'), 'font-size': 10, 'text-valign': 'bottom', 'text-margin-y': 4, 'text-wrap': 'wrap', 'text-max-width': 180, width: 22, height: 22 } },
+    { selector: 'node.unregistered', style: { 'border-width': 2, 'border-style': 'dashed', 'border-color': v('--warn') } },
     { selector: 'node.focus', style: { 'border-width': 4, 'border-color': v('--text') } },
     { selector: 'edge', style: { width: 1.5, 'line-color': v('--border'), 'target-arrow-color': v('--muted'), 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: v('--muted'), 'text-rotation': 'autorotate', 'text-background-color': v('--bg'), 'text-background-opacity': 1 } },
     { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-color': v('--warn') } },
@@ -373,7 +377,7 @@ function renderGraph() {
     else if (view.collapsed) $('graph-note').textContent = `${view.collapsed} shared node(s) (a layout, a component or a node with more than ${HUB} links) are shown but not opened. Select one to list its links.`;
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
-  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
+  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (nodes.get(id).meta.not_registered_at_runtime === true ? 'unregistered ' : '') + (id === state.selected ? 'focus' : '') })));
   cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
   cy.style(graphStyle());
   cy.resize();

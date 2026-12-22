@@ -114,6 +114,9 @@ final class Scanner
             if ($extractor instanceof RouteExtractor) {
                 $reason = $extractor->fallbackReason();
                 $mode = $reason === null ? ['scan_mode' => 'runtime'] : ['scan_mode' => 'static', 'fallback_reason' => $reason];
+                if ($reason === null && $extractor->fallbackReport()['files'] > 0) {
+                    $mode['route_fallback'] = $extractor->fallbackReport();
+                }
             }
         }
         $resolved = $this->resolver->resolve($graph, $files);

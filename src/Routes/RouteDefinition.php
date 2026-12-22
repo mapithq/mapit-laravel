@@ -53,6 +53,8 @@ final readonly class RouteDefinition
          * @var list<array<string, mixed>>
          */
         public array $conditions = [],
+        /** A static route added to a runtime scan because its file registered no route (the static fallback, ADR 0042). */
+        public bool $notRegistered = false,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);
@@ -116,35 +118,36 @@ final readonly class RouteDefinition
 
     public function with(?string $file, ?int $line, ?string $snippet = null, ?RouteAction $action = null, ?array $middleware = null): self
     {
-        return new self(
-            $this->methods, $this->uri, $this->domain, $this->name,
-            $action ?? $this->action, $middleware ?? $this->middleware,
-            $file, $line, $snippet ?? $this->snippet,
-            $this->vendor, $this->package,
-            $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $this->readWithHost, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt, $this->conditions,
-        );
+        return $this->copy(['file' => $file, 'line' => $line, 'snippet' => $snippet ?? $this->snippet, 'action' => $action ?? $this->action, 'middleware' => $middleware ?? $this->middleware]);
     }
 
     /** The same route with the condition meta set (all null: read plain). */
     public function withCondition(?string $condition, ?string $branch, ?array $conditionSite, ?string $conditionKind, array $conditions = []): self
     {
-        return new self(
-            $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
-            $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
-            $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $this->readWithHost, $condition, $branch, $conditionSite, $conditionKind, $this->definedAt, $conditions,
-        );
+        return $this->copy(compact('condition', 'branch', 'conditionSite', 'conditionKind', 'conditions'));
     }
 
     /** The same route, marked as loaded only by the run for `$host`. */
     public function readWith(string $host): self
     {
-        return new self(
-            $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
-            $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
-            $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $host, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt, $this->conditions,
-        );
+        return $this->copy(['readWithHost' => $host]);
+    }
+
+    /** The same route, marked as read from the code in a runtime scan that did not register it. */
+    public function asNotRegistered(): self
+    {
+        return $this->copy(['notRegistered' => true]);
+    }
+
+    /**
+     * The same route with some properties changed. The keys are property names, which are also the constructor's
+     * parameter names, so `get_object_vars()` can be spread back into it: a property added to the constructor
+     * is carried along without listing it here.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function copy(array $changes): self
+    {
+        return new self(...[...get_object_vars($this), ...$changes]);
     }
 }

@@ -134,6 +134,10 @@ final class Resolver
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
                     $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
                 }
+                // A route read from the code only (the static fallback) may not exist in the app that runs: a link to it is a guess.
+                if (($resolved->node($newTo)?->meta['not_registered_at_runtime'] ?? false) === true) {
+                    $confidence = Confidence::Inferred;
+                }
                 if ($match === null && isset($splits[$to])) {
                     $meta['variants'] = count($splits[$to]); // one of these routes runs: the viewer can draw them as one
                 }
@@ -187,6 +191,11 @@ final class Resolver
                 $names[$node->meta['name']][] = $node->id;
             }
         }
+
+        // A route read from the code only (the static fallback) must not make a name or an action ambiguous: when a
+        // registered route has it too, the registered one is the match.
+        $names = $this->preferRegistered($names, $nodes);
+        $actions = $this->preferRegistered($actions, $nodes);
 
         $matcher = new RouteMatcher($nodes);
         $pages = new PageBases($nodes, $graph->edges(), $files);
@@ -266,6 +275,23 @@ final class Resolver
             $unlinked[$key] = true;
             $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null));
         }
+    }
+
+    /**
+     * @param  array<string, list<string>>  $groups  key => route ids
+     * @param  array<string, Node>  $nodes
+     * @return array<string, list<string>> each list without the routes marked `not_registered_at_runtime`, unless every one is marked
+     */
+    private function preferRegistered(array $groups, array $nodes): array
+    {
+        foreach ($groups as $key => $ids) {
+            $registered = array_values(array_filter($ids, static fn (string $id): bool => ($nodes[Node::canonicalId($id)]->meta['not_registered_at_runtime'] ?? false) !== true));
+            if ($registered !== [] && count($registered) < count($ids)) {
+                $groups[$key] = $registered;
+            }
+        }
+
+        return $groups;
     }
 
     /**

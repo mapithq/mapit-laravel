@@ -54,7 +54,7 @@ final class ConditionalRouteFiles implements Check
 
         $registered = [];
         foreach ($index->nodes(NodeType::Route) as $node) {
-            if ($node->file !== null) {
+            if ($node->file !== null && ($node->meta['not_registered_at_runtime'] ?? false) !== true) {
                 $registered[$node->file] = true;
             }
         }
@@ -77,8 +77,8 @@ final class ConditionalRouteFiles implements Check
             yield new Problem(
                 self::CODE, Severity::Medium,
                 $kinds[0] === ConditionKind::REQUEST_HOST
-                    ? "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, where \$_SERVER['HTTP_HOST'] is not set and request() is built from the app URL, so this file's routes are missing from the map."
-                    : "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, so this file's routes are missing from the map.",
+                    ? "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, where \$_SERVER['HTTP_HOST'] is not set and request() is built from the app URL, so this file's routes are not registered in the scan (the map has them only if the scan read them from the code, marked inferred)."
+                    : "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, so this file's routes are not registered in the scan (the map has them only if the scan read them from the code, marked inferred).",
                 $first[0]['file'], $first[0]['line'],
                 'mapit:doctor reads the scan it is given and has no --host. Scan with php artisan mapit:scan --host=<host>, where <host> is the one the condition checks: the routes of this file then reach the map and the viewer, and this problem goes away.',
             );

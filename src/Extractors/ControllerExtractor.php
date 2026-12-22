@@ -19,6 +19,7 @@ use Mapit\Routes\HostRoutes;
 use Mapit\Routes\RouteAction;
 use Mapit\Routes\RouteSource;
 use Mapit\Routes\RuntimeRouteReader;
+use Mapit\Routes\StaticFallback;
 use Mapit\Support\ProjectFiles;
 use PhpParser\Node\Expr;
 use PhpParser\Node\FunctionLike;
@@ -55,7 +56,7 @@ final class ControllerExtractor implements Extractor
 
     public static function forApplication(Application $app): self
     {
-        return new self(new RuntimeRouteReader($app->make('router'), $app->basePath(), $app->make(HostRoutes::class)));
+        return new self(new RuntimeRouteReader($app->make('router'), $app->basePath(), $app->make(HostRoutes::class), $app->make(StaticFallback::class)));
     }
 
     public function supports(Stack $stack): bool
