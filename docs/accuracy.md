@@ -221,8 +221,8 @@ The same scan, for an app with legacy `@component` views, embedded Livewire comp
 translated button labels, compared with
 [EXPECTED.md](../tests/Fixtures/apps/ui-legacy/EXPECTED.md) (see
 [ADR 0039](decisions/0039-livewire-embeds-and-script-buttons.md)). Only the UI layer is scored: the `page` and
-`ui_element` nodes and the edges `includes`, `triggers` and `navigates_to`. The `submits_to` edges, labels, `meta`,
-the confidence of each edge and the unresolved entries are checked in `tests/EndToEnd/UiLegacyAccuracyTest.php`.
+`ui_element` nodes and the edges `includes`, `triggers` and `navigates_to`. The `submits_to` edges, labels, the `directive`
+and `via` of each `includes` edge, the confidence of each edge and the unresolved entries are checked in `tests/EndToEnd/UiLegacyAccuracyTest.php`.
 
 ## Edges
 

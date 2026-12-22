@@ -153,7 +153,7 @@ it('submits exactly the buttons and forms that name the approve route, all certa
     expect(uiLegacyConfidences('submits_to'))->toBe($expected)->and($expected)->toHaveCount(18);
 });
 
-it('gives every label the text EXPECTED.md states, and records where it came from', function () {
+it('gives every element the label and confidence EXPECTED.md states', function () {
     $graph = uiLegacyScan()['graph'];
     foreach (ExpectedGraph::fromFile(E2E_UI_LEGACY.'/EXPECTED.md')->rows('ui_element') as [$id, $label]) {
         expect($graph->node($id)?->label)->toBe($label, $id)
@@ -227,11 +227,23 @@ it('honours the "must not be emitted" list of EXPECTED.md', function () {
     ];
     foreach ($graph->nodes() as $node) {
         if ($node->type->value === 'ui_element' && str_contains($node->id, ':button:')) {
-            expect($forbidden[$node->file] ?? [])->not->toContain($node->line, "{$node->id} is at a line EXPECTED.md says has no button element");
+            expect(in_array($node->line, $forbidden[$node->file] ?? [], true))->toBeFalse("{$node->id} is at a line EXPECTED.md says has no button element");
         }
     }
     $scripts = array_filter($ids, fn (string $id): bool => str_contains($id, ':button:JS:'));
     expect($scripts)->toHaveCount(11);
+
+    // 7b: no node or `contains` edge of the component's page has evidence in the host view, whatever its id.
+    foreach ($graph->nodes() as $node) {
+        if (($node->meta['page'] ?? null) === 'components.order-row') {
+            expect($node->file)->not->toBe('resources/views/orders/show.blade.php');
+        }
+    }
+    foreach ($edges as $edge) {
+        if ($edge->from === 'page:components.order-row' && $edge->type->value === 'contains') {
+            expect(array_map(fn ($e): string => $e->file, $edge->evidence))->not->toContain('resources/views/orders/show.blade.php');
+        }
+    }
 
     // 7: nothing written inside a `@slot` of orders.show is copied into the component's page.
     $inRow = array_values(array_map(fn ($e): string => $e->to, array_filter($edges, fn ($e): bool => $e->type->value === 'contains' && $e->from === 'page:components.order-row')));

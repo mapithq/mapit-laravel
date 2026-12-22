@@ -100,7 +100,8 @@ function uiLegacyAccuracySection(): string
     $markdown = file_get_contents($root.'/EXPECTED.md');
     // The legacy component edges are `includes` edges that EXPECTED.md lists in a table of their own; `order-row` is in both.
     [$head, $legacy] = explode('### `legacy_includes`', $markdown, 2);
-    $legacy = preg_replace('/^\| `page:orders\.show` \| `page:components\.order-row` \|.*\R/m', '', $legacy, 1);
+    $legacy = preg_replace('/^\| `page:orders\.show` \| `page:components\.order-row` \|.*\R/m', '', $legacy, 1, $removed);
+    $removed === 1 || throw new RuntimeException('EXPECTED.md of ui-legacy: the order-row row of legacy_includes was not found.');
     $report = AccuracyReport::compare(new ExpectedGraph($head."### `includes`\n".$legacy), Scanner::staticOnly()->scan($root)->graph);
 
     return $report->section(
@@ -109,8 +110,8 @@ function uiLegacyAccuracySection(): string
         ."translated button labels, compared with\n"
         ."[EXPECTED.md](../tests/Fixtures/apps/ui-legacy/EXPECTED.md) (see\n"
         ."[ADR 0039](decisions/0039-livewire-embeds-and-script-buttons.md)). Only the UI layer is scored: the `page` and\n"
-        ."`ui_element` nodes and the edges `includes`, `triggers` and `navigates_to`. The `submits_to` edges, labels, `meta`,\n"
-        .'the confidence of each edge and the unresolved entries are checked in `tests/EndToEnd/UiLegacyAccuracyTest.php`.',
+        ."`ui_element` nodes and the edges `includes`, `triggers` and `navigates_to`. The `submits_to` edges, labels, the `directive`\n"
+        ."and `via` of each `includes` edge, the confidence of each edge and the unresolved entries are checked in `tests/EndToEnd/UiLegacyAccuracyTest.php`.",
         ['includes', 'triggers', 'navigates_to'],
         ['page', 'ui_element'],
     );
