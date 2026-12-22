@@ -192,6 +192,11 @@ final class Resolver
             }
         }
 
+        // A route read from the code only (the static fallback) must not make a name or an action ambiguous: when a
+        // registered route has it too, the registered one is the match.
+        $names = $this->preferRegistered($names, $nodes);
+        $actions = $this->preferRegistered($actions, $nodes);
+
         $matcher = new RouteMatcher($nodes);
         $pages = new PageBases($nodes, $graph->edges(), $files);
         $aliases = null;
@@ -270,6 +275,23 @@ final class Resolver
             $unlinked[$key] = true;
             $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null));
         }
+    }
+
+    /**
+     * @param  array<string, list<string>>  $groups  key => route ids
+     * @param  array<string, Node>  $nodes
+     * @return array<string, list<string>> each list without the routes marked `not_registered_at_runtime`, unless every one is marked
+     */
+    private function preferRegistered(array $groups, array $nodes): array
+    {
+        foreach ($groups as $key => $ids) {
+            $registered = array_values(array_filter($ids, static fn (string $id): bool => ($nodes[Node::canonicalId($id)]->meta['not_registered_at_runtime'] ?? false) !== true));
+            if ($registered !== [] && count($registered) < count($ids)) {
+                $groups[$key] = $registered;
+            }
+        }
+
+        return $groups;
     }
 
     /**

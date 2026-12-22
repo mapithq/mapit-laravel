@@ -139,7 +139,13 @@ final readonly class RouteDefinition
         return $this->copy(['notRegistered' => true]);
     }
 
-    /** @param  array<string, mixed>  $changes */
+    /**
+     * The same route with some properties changed. The keys are property names, which are also the constructor's
+     * parameter names, so `get_object_vars()` can be spread back into it: a property added to the constructor
+     * is carried along without listing it here.
+     *
+     * @param  array<string, mixed>  $changes
+     */
     private function copy(array $changes): self
     {
         return new self(...[...get_object_vars($this), ...$changes]);

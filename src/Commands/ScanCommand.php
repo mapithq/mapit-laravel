@@ -137,7 +137,8 @@ class ScanCommand extends Command
         }
         if (isset($result->metadata['route_fallback'])) {
             $fallback = $result->metadata['route_fallback'];
-            $this->components->warn("{$fallback['routes']} route(s) in {$fallback['files']} route file(s) were not registered in this run and are read from the code (inferred). Scan with --host=<host> to load them, or pass --no-static-fallback to leave them out.");
+            $hint = $this->hostHint($result->graph);
+            $this->components->warn("{$fallback['routes']} route(s) in {$fallback['files']} route file(s) were not registered in this run and are read from the code (inferred): a file loaded under any condition is added, not only a host check, and so is one the app never loads at run time (a test or a disabled feature). {$hint}Pass --no-static-fallback to leave them out.");
         }
         foreach ($hostReport as $report) {
             $report['ok'] ? $this->components->info($report['message']) : $this->components->error($report['message']);
@@ -307,6 +308,18 @@ class ScanCommand extends Command
         HostRunner::write($result, $routes, $this->laravel->make('request')->getHost());
 
         return self::SUCCESS;
+    }
+
+    /** `--host` helps only for a file guarded by a request-host check, so it is suggested only then. */
+    private function hostHint(Graph $graph): string
+    {
+        foreach ($graph->nodes() as $node) {
+            if (($node->meta['not_registered_at_runtime'] ?? false) === true && ($node->meta['condition_kind'] ?? null) === 'request_host') {
+                return 'Some are guarded by a request-host check: scan with --host=<host> to load them. ';
+            }
+        }
+
+        return '';
     }
 
     private function outputPath(): string

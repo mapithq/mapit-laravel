@@ -110,6 +110,57 @@ it('makes a link to an unregistered route inferred', function () {
         ->and($links['route:GET:/cart'])->toBe(Confidence::Certain);
 });
 
+it('resolves a route name that both files use to the registered route, not to a placeholder', function () {
+    // `home` is `/` in the file that loaded and `/panel` in the one the fallback adds.
+    Route::view('/', 'home')->name('home');
+    $root = sys_get_temp_dir().'/mapit-fallback-'.uniqid();
+    foreach ([
+        'routes/web.php' => "Route::view('/', 'home')->name('home');",
+        'routes/panel.php' => "Route::view('/panel', 'panel.home')->name('home');",
+        'resources/views/nav.blade.php' => "<a href=\"{{ route('home') }}\">Home</a>",
+        'app/Providers/RouteServiceProvider.php' => <<<'PHP'
+        <?php
+
+        namespace App\Providers;
+
+        use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+        use Illuminate\Support\Facades\Route;
+
+        class RouteServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->routes(function () {
+                    if (request()->getHost() === config('shop.panel_host')) {
+                        Route::group([], base_path('routes/panel.php'));
+                    } else {
+                        Route::group([], base_path('routes/web.php'));
+                    }
+                });
+            }
+        }
+        PHP,
+    ] as $path => $contents) {
+        @mkdir(dirname("{$root}/{$path}"), 0777, true);
+        file_put_contents("{$root}/{$path}", str_ends_with($path, 'web.php') || str_ends_with($path, 'panel.php') ? "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\n{$contents}\n" : $contents);
+    }
+
+    try {
+        $reader = new RuntimeRouteReader(app()->make('router'), $root);
+        $result = (new Scanner([new RouteExtractor($reader), new BladeExtractor]))->scan($root);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+
+    $links = array_values(array_filter($result->graph->edges(), static fn ($e) => $e->type === EdgeType::NavigatesTo));
+    $broken = array_filter($result->metadata['problems'], static fn (array $p): bool => $p['code'] === 'broken_link');
+
+    expect($result->graph->node('route:GET:/panel')->meta)->toMatchArray(['not_registered_at_runtime' => true])
+        ->and(array_map(static fn ($e) => $e->to, $links))->toBe(['route:GET:/'])
+        ->and($broken)->toBe([])
+        ->and(array_filter($result->metadata['unresolved'], static fn (array $u): bool => str_starts_with($u['id'], 'route:?:')))->toBe([]);
+});
+
 it('does not let a booted route the reader could not match by id make its file look unregistered', function () {
     $static = [
         new RouteDefinition(['GET'], '/{?}/orders', null, 'panel.orders', RouteAction::controller('App\\Http\\OrderController', 'index'), [], 'routes/panel.php', 3, '', uriUnreadable: true),
