@@ -21,13 +21,23 @@ final class Routes
         return is_string($uri) ? '/'.ltrim($uri, '/') : $route->label;
     }
 
-    /** `GET /posts (posts.index)` */
+    /** The domain the route answers on, as the source says it (`admin.example.test`, `env(KEY)`), or null for any host. */
+    public static function domain(Node $route): ?string
+    {
+        $domain = $route->meta['domain'] ?? null;
+
+        return is_string($domain) && $domain !== '' ? $domain : null;
+    }
+
+    /** `GET /posts (posts.index)`; a route with a domain says it: `GET admin.example.test/login (admin.login)` */
     public static function describe(Node $route): string
     {
         $methods = array_diff($route->meta['methods'] ?? [], ['HEAD']);
         $name = $route->meta['name'] ?? null;
+        $domain = self::domain($route);
+        $uri = self::uri($route);
 
-        return trim(implode('|', $methods).' '.self::uri($route)).(is_string($name) ? " ({$name})" : '');
+        return trim(implode('|', $methods).' '.($domain !== null ? $domain.($uri === '/' ? '' : $uri) : $uri)).(is_string($name) ? " ({$name})" : '');
     }
 
     /** Called by machines, not people: under `/api`, in `routes/api.php` or behind the `api` group. */
