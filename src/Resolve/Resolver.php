@@ -11,6 +11,7 @@ use Mapit\Graph\Graph;
 use Mapit\Graph\Merge;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
+use Mapit\Routes\RouteVariants;
 use Mapit\Support\ProjectFiles;
 use Mapit\Support\RelativeUrl;
 
@@ -132,6 +133,9 @@ final class Resolver
                 if ($match !== null) {
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
                     $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
+                }
+                if ($match === null && isset($splits[$to])) {
+                    $meta['variants'] = count($splits[$to]); // one of these routes runs: the viewer can draw them as one
                 }
 
                 // A click handler may cancel the link: finding its route does not settle that (ADR 0027, amendment).
@@ -453,24 +457,14 @@ final class Resolver
     private const MAX_SPLIT = 3;
 
     /**
-     * Whether routes are one definition read more than once: the same file, line and name. They differ only
-     * in the domain or prefix a condition or a variable gave their group.
+     * Whether routes are one definition read more than once (`RouteVariants`).
      *
      * @param  list<string>  $ids
      * @param  array<string, Node>  $nodes
      */
     private function oneDefinition(array $ids, array $nodes): bool
     {
-        $first = $nodes[Node::canonicalId($ids[0])];
-        foreach ($ids as $id) {
-            $node = $nodes[Node::canonicalId($id)];
-            if ($node->file === null || $node->file !== $first->file || $node->line !== $first->line
-                || ($node->meta['name'] ?? null) !== ($first->meta['name'] ?? null)) {
-                return false;
-            }
-        }
-
-        return true;
+        return RouteVariants::oneDefinition(array_map(static fn (string $id): Node => $nodes[Node::canonicalId($id)], $ids));
     }
 
     /**
