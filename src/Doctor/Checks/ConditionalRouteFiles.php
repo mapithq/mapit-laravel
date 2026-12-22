@@ -35,19 +35,21 @@ final class ConditionalRouteFiles implements Check
             return;
         }
 
-        // Per route file: guarded by a condition outside it in every place it is read.
-        $guarded = [];
+        // Per route file, every way it is read: the conditions that decide whether it loads (those written outside
+        // the file; the ones inside it, and loops, only decide which of its routes register).
+        $reads = [];
         $plain = [];
         foreach ($definitions as $route) {
             if ($route->file === null) {
                 continue;
             }
-            if ($route->condition === null || ($route->conditionSite['file'] ?? null) === $route->file) {
+            $load = array_values(array_filter($route->conditions, static fn (array $c): bool => $c['file'] !== $route->file));
+            if ($load === []) {
                 $plain[$route->file] = true;
 
                 continue;
             }
-            $guarded[$route->file] ??= $route;
+            $reads[$route->file][] = array_slice($load, 0, self::MAX_CONDITIONS);
         }
 
         $registered = [];
@@ -57,20 +59,32 @@ final class ConditionalRouteFiles implements Check
             }
         }
 
-        foreach ($guarded as $file => $route) {
-            if (isset($plain[$file]) || isset($registered[$file]) || ! in_array($route->conditionKind, [ConditionKind::REQUEST_HOST, ConditionKind::CONSOLE], true)) {
+        foreach ($reads as $file => $guards) {
+            if (isset($plain[$file]) || isset($registered[$file])) {
                 continue;
             }
-            $site = "{$route->conditionSite['file']}:{$route->conditionSite['line']}";
+            // Report only when every guarded read asks about the request host or the console: another kind may
+            // be satisfied by the command line, and then the file loads.
+            $kinds = array_map(static fn (array $load): string => ConditionKind::strongest(...array_column($load, 'kind')), $guards);
+            if (array_diff($kinds, [ConditionKind::REQUEST_HOST, ConditionKind::CONSOLE]) !== []) {
+                continue;
+            }
+
+            $first = $guards[0];
+            $condition = implode(' && ', array_column($first, 'text'));
+            $site = "{$first[0]['file']}:{$first[0]['line']}";
 
             yield new Problem(
                 self::CODE, Severity::Medium,
-                $route->conditionKind === ConditionKind::CONSOLE
-                    ? "{$file} is loaded only for web requests ({$route->condition}, {$site}). A runtime scan runs from the command line and does not load it, so this file's routes are missing from the map."
-                    : "{$file} is loaded only when {$route->condition} ({$site}). A runtime scan from the command line has no request host, so this file's routes are missing from the map.",
-                $route->conditionSite['file'], $route->conditionSite['line'],
-                'Scan with a host: php artisan mapit:scan --host=<host>, where <host> is the one the condition checks. The static scan reads every branch, so it reads this file too.',
+                in_array(ConditionKind::REQUEST_HOST, $kinds, true)
+                    ? "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, where \$_SERVER['HTTP_HOST'] is not set and request() is built from the app URL, so this file's routes are missing from the map."
+                    : "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, so this file's routes are missing from the map.",
+                $first[0]['file'], $first[0]['line'],
+                'mapit:doctor reads the scan it is given and has no --host. Scan with php artisan mapit:scan --host=<host>, where <host> is the one the condition checks: the routes of this file then reach the map and the viewer, and this problem goes away.',
             );
         }
     }
+
+    /** Conditions joined in the text, as `meta.condition` does. */
+    private const MAX_CONDITIONS = 3;
 }

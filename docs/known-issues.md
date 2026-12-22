@@ -90,6 +90,7 @@ S under a day, M a few days, L a week or more.
 | R13 | A bare relative `href` on `<Link>`, `<Form>` or `use:inertia={{ href }}` goes elsewhere with `@inertiajs/core` 2.0.15 to 3.9 on a nested page. Mapit does not read the installed version: it draws the browser's destination, `inferred`. | `<Link href="settings">` on `/admin/users` visits `/admin/admin/settings` | — |
 | R14 | `router.on()` listeners are not read: they run for every visit, not for an element a person uses. | `router.on('before', …)` | — |
 | R15 | A route file loaded with `$this->loadRoutesFrom(...)` (a package-style provider call) is not read in static mode, so its conditions are not marked either. Inside `switch`, `match` and `try`, routes are read but carry no condition: only `if`, `elseif`, `else`, the ternary and loops are marked. | `switch (config('shop.mode')) { case 'a': Route::...; }` | — |
+| R16 | `route_file_not_loaded_at_runtime` is decided by whether a runtime route carries the file's name. A file that did load but whose routes the runtime scan could not match to the static ones (a prefix set inside a loop, an unreadable prefix on an unnamed route) is reported as not loaded. The message is a hint: check the viewer for the file's routes. A helper longer than one `return` makes the condition `other`, which is not reported. | `foreach ($locales as $locale) { Route::prefix($locale)->group(base_path('routes/panel.php')); }` under a host condition | — |
 
 ## Permissions
 

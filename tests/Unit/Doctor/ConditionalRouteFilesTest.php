@@ -46,7 +46,7 @@ function conditionalFileProblemsOfTemp(array $files, bool $runtime = true): arra
     }
 }
 
-function conditionalFileApp(string $condition): array
+function conditionalFileApp(string $condition, string $panel = "Route::view('/dashboard', 'panel.dashboard')->name('panel.dashboard');"): array
 {
     return [
         'app/Providers/RouteServiceProvider.php' => <<<PHP
@@ -69,7 +69,7 @@ function conditionalFileApp(string $condition): array
             }
         }
         PHP,
-        'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('/dashboard', 'panel.dashboard')->name('panel.dashboard');\n",
+        'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\n{$panel}\n",
     ];
 }
 
@@ -85,8 +85,8 @@ it('reports the file a request-host condition keeps out of a runtime scan, with 
         ->and($problems[0]['file'])->toBe('app/Providers/RouteServiceProvider.php')
         ->and($problems[0]['line'])->toBe(13)
         ->and($problems[0]['message'])->toContain("routes/panel.php is loaded only when request()->getHost() === config('shop.panel_host') (app/Providers/RouteServiceProvider.php:13)")
-        ->and($problems[0]['message'])->toContain('has no request host')
-        ->and($problems[0]['fix'])->toContain('--host=')
+        ->and($problems[0]['message'])->toContain("where \$_SERVER['HTTP_HOST'] is not set and request() is built from the app URL")
+        ->and($problems[0]['fix'])->toContain('mapit:scan --host=')
         // The storefront file loaded, so it is not reported.
         ->and(json_encode($problems))->not->toContain('storefront.php');
 });
@@ -108,11 +108,12 @@ it('does not report an env or config condition, which the command line can satis
         ->and(conditionalFileProblemsOfTemp(conditionalFileApp('shop_feature()')))->toBe([]);
 });
 
-it('reports a console condition as loaded only for web requests', function () {
+it('reports a console condition in neutral words', function () {
     $problems = conditionalFileProblemsOfTemp(conditionalFileApp('! app()->runningInConsole()'));
 
     expect($problems)->toHaveCount(1)
-        ->and($problems[0]['message'])->toContain('routes/panel.php is loaded only for web requests (! app()->runningInConsole()')
+        ->and($problems[0]['message'])->toContain('routes/panel.php is loaded only when ! app()->runningInConsole() (app/Providers/RouteServiceProvider.php:13)')
+        ->and($problems[0]['message'])->not->toContain('request host')
         ->and($problems[0]['severity'])->toBe('medium');
 });
 
@@ -128,4 +129,66 @@ it('does not report a file that is also loaded without a condition', function ()
     $files['app/Providers/RouteServiceProvider.php'] = str_replace('        });', "    Route::group([], base_path('routes/panel.php'));\n        });", $files['app/Providers/RouteServiceProvider.php']);
 
     expect(conditionalFileProblemsOfTemp($files))->toBe([]);
+});
+
+it('tells the two files apart when both define the same URI, and reports the one that did not load', function () {
+    $root = sys_get_temp_dir().'/mapit-condfiles-'.uniqid();
+    $files = [
+        'app/Providers/RouteServiceProvider.php' => str_replace(
+            "Route::group([], base_path('routes/panel.php'));\n            }",
+            "Route::group([], base_path('routes/panel.php'));\n            } else {\n                Route::group([], base_path('routes/storefront.php'));\n            }",
+            conditionalFileApp("request()->getHost() === 'panel.shop.test'")['app/Providers/RouteServiceProvider.php'],
+        ),
+        'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('/', 'panel.home');\nRoute::view('/login', 'panel.login');\n",
+        'routes/storefront.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('/', 'storefront.home');\nRoute::view('/login', 'storefront.login');\n",
+    ];
+    foreach ($files as $path => $contents) {
+        @mkdir(dirname("{$root}/{$path}"), 0777, true);
+        file_put_contents("{$root}/{$path}", $contents);
+    }
+    // Under the command line only the `else` file loaded.
+    Route::view('/', 'storefront.home');
+    Route::view('/login', 'storefront.login');
+
+    try {
+        $scan = (new Scanner([new RouteExtractor(new RuntimeRouteReader(app()->make('router'), $root))]))->scan($root);
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+
+    $problems = array_values(array_filter($scan->metadata['problems'], static fn (array $p): bool => $p['code'] === 'route_file_not_loaded_at_runtime'));
+    expect($problems)->toHaveCount(1)
+        ->and($problems[0]['message'])->toStartWith('routes/panel.php is loaded only when')
+        // The routes that loaded are the storefront's, and their ids did not change.
+        ->and($scan->graph->node('route:GET:/')->file)->toBe('routes/storefront.php')
+        ->and($scan->graph->node('route:GET:/login')->file)->toBe('routes/storefront.php')
+        ->and($scan->graph->node('route:GET:/')->meta['condition'])->toStartWith('! (');
+});
+
+it('uses only the conditions that load the file, not the ones inside it or its loops', function () {
+    // The file loads under `config()` (the command line can satisfy it); its own `request()` check is no reason to report it.
+    $inner = "if (request()->getHost() === 'panel.shop.test') {\n    Route::view('/dashboard', 'panel.dashboard');\n}\nforeach (['a'] as \$x) {\n    Route::view('/' . \$x, 'x');\n}";
+    expect(conditionalFileProblemsOfTemp(conditionalFileApp("config('shop.panel')", $inner)))->toBe([]);
+
+    // The file loads under the request host; a `config()` check inside it changes neither the kind nor the text.
+    $problems = conditionalFileProblemsOfTemp(conditionalFileApp("request()->getHost() === 'panel.shop.test'", "if (config('shop.x')) {\n    Route::view('/dashboard', 'panel.dashboard');\n}"));
+    expect($problems)->toHaveCount(1)
+        ->and($problems[0]['message'])->toContain("loaded only when request()->getHost() === 'panel.shop.test' (")
+        ->and($problems[0]['message'])->not->toContain('shop.x');
+});
+
+it('reports a file only when every guarded read of it asks about the host or the console', function () {
+    $twice = static fn (string $second): array => [
+        ...conditionalFileApp("request()->getHost() === 'panel.shop.test'"),
+        'app/Providers/RouteServiceProvider.php' => str_replace(
+            "Route::group([], base_path('routes/panel.php'));\n            }",
+            "Route::group([], base_path('routes/panel.php'));\n            }\n            if ({$second}) {\n                Route::prefix('again')->group(base_path('routes/panel.php'));\n            }",
+            conditionalFileApp("request()->getHost() === 'panel.shop.test'")['app/Providers/RouteServiceProvider.php'],
+        ),
+    ];
+
+    // Another read under `config()` can load the file under the command line: not reported, whatever the order.
+    expect(conditionalFileProblemsOfTemp($twice("config('shop.panel')")))->toBe([])
+        // Two reads that both need a web request: reported once.
+        ->and(conditionalFileProblemsOfTemp($twice('! app()->runningInConsole()')))->toHaveCount(1);
 });
