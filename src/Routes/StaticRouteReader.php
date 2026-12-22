@@ -110,6 +110,9 @@ final class StaticRouteReader
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
 
+    /** A call that answers differently each time it runs: the same text twice is then not one condition. */
+    private const CHANGING_CALL = '/\b(?:rand|mt_rand|random_int|random_bytes|lcg_value|uniqid|microtime|hrtime|time|now|shuffle|array_rand|inRandomOrder|random|uuid|ulid|lottery)\s*\(|\bLottery\b|\bStr::(?:random|uuid|ulid)\b/i';
+
     private ?AppFunctions $appFunctions = null;
 
     /** @var int|null where the call that registers the route being defined starts in its file: what tells two routes on one line apart */
@@ -153,7 +156,7 @@ final class StaticRouteReader
             }
         }
 
-        return $this->unique($this->routes);
+        return $this->unique(array_values(array_filter($this->routes, fn (RouteDefinition $route): bool => ! $this->contradictory($this->condsOf[$route] ?? []))));
     }
 
     // ---------------------------------------------------------------- entries
@@ -474,6 +477,26 @@ final class StaticRouteReader
         } while ($merged);
 
         return $items;
+    }
+
+    /**
+     * Conditions that hold a condition and its negation can never all be true, so the route under them is not
+     * one. The text is the whole test, as nothing is evaluated (ADR 0034): the same text twice is one answer,
+     * except a call that is known to give another one each time (`random_int()`, `now()`, `Str::random()`), where
+     * the negation can hold the second time and both sides are kept.
+     *
+     * @param  list<array<string, mixed>>  $conds
+     */
+    private function contradictory(array $conds): bool
+    {
+        $texts = array_column($conds, 'text');
+        foreach ($texts as $text) {
+            if (in_array($this->negated($text), $texts, true) && preg_match(self::CHANGING_CALL, $text) !== 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -849,7 +872,7 @@ final class StaticRouteReader
             return $held;
         }
         foreach ($held as $i => $start) {
-            if ($start['conds'] === []) {
+            if ($start['conds'] === [] || $this->startsWith($ctx['conds'], $start['conds'])) {
                 $held[$i]['conds'] = $ctx['conds'];
                 $last = array_key_last($ctx['conds']);
                 $loop = $ctx['conds'][$last]['branch'] === 'loop';
@@ -864,6 +887,29 @@ final class StaticRouteReader
         }
 
         return $held;
+    }
+
+    /**
+     * Whether `$held` is the first conditions of `$conds` and fewer: a chain made under the outer conditions only,
+     * before the `if` that assigned the variable again.
+     *
+     * @param  list<array<string, mixed>>  $conds
+     * @param  list<array<string, mixed>>  $held
+     */
+    private function startsWith(array $conds, array $held): bool
+    {
+        if (count($held) >= count($conds)) {
+            return false;
+        }
+        foreach ($held as $i => $entry) {
+            foreach (['file', 'line', 'branch', 'text'] as $key) {
+                if (($conds[$i][$key] ?? null) !== $entry[$key]) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /** @return list<array{name: string, args: list<Arg>, line: int}>|null root call first */

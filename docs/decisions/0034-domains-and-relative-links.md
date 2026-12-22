@@ -218,6 +218,15 @@ it runs whatever the condition says; so is one read under every arm of one `if` 
 arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
+A chain a variable held before an `if` assigned it again is read under the outer conditions it was made under and the
+negation of the `if`: `config('a') && ! (config('b'))`. Before, a chain that already had outer conditions (a mapper
+called under `if (x())`) lost the negation and was recorded as `x()` alone. A read whose conditions hold a condition
+and its negation (`x() && ! (x())`, by text) cannot run and is not a route: it is dropped. Nothing is evaluated, so
+the same text twice is taken as one answer; a call known to answer differently each time (`rand()`, `random_int()`,
+`now()`, `time()`, `Str::random()`, `Lottery`) is the exception, and both sides are kept. A call of the app
+(`shop_enabled()`) is taken as giving one answer within a request. `! x()` and `x()` are not told apart from
+`! (x())`, only the form Mapit writes itself is.
+
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
 line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so

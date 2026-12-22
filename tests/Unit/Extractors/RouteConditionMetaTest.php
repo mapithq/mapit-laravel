@@ -528,3 +528,112 @@ it('writes a chain held before a loop as after-loop, not as the negation of a lo
     expect($plain['branch'])->toBe('after-loop')->and($plain['condition'])->toBe("foreach (['en'] as ...)")
         ->and($graph->node('route:GET:/loop/p')->meta['branch'])->toBe('loop');
 });
+
+/** A provider whose routes closure calls `$this->mapShopRoutes()` under `$outer`; the mapper body is `$mapper`. */
+function conditionMapperProvider(string $outer, string $mapper): string
+{
+    return <<<PHP
+    <?php
+
+    namespace App\Providers;
+
+    use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+    use Illuminate\Support\Facades\Route;
+
+    class RouteServiceProvider extends ServiceProvider
+    {
+        public function boot(): void
+        {
+            \$this->routes(function () {
+                if ({$outer}) {
+                    \$this->mapShopRoutes();
+                }
+            });
+        }
+
+        protected function mapShopRoutes(): void
+        {
+    {$mapper}
+        }
+    }
+    PHP;
+}
+
+it('drops the variant of a held chain that needs a condition and its negation at once', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider('shop_enabled()', <<<'PHP'
+                $r = Route::middleware('web')->prefix('shop');
+                if (shop_enabled()) {
+                    $r = Route::domain('shop.test')->prefix('s');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `shop_enabled() && ! (shop_enabled())` never holds: the prefix-only chain is not a route.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:shop.test/s/x'])
+        ->and($graph->node('route:GET:shop.test/s/x')->meta['condition'])->toBe('shop_enabled() && shop_enabled()')
+        ->and($graph->node('route:GET:shop.test/s/x')->meta['branch'])->toBe('if');
+});
+
+it('writes the chain held under an outer condition as the outer condition and the negated inner one', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider('config(\'a\')', <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    $p = $graph->node('route:GET:/p/x')->meta;
+    $q = $graph->node('route:GET:/q/x')->meta;
+    // Both sides of an ordinary if/else stay, each under the outer condition.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/p/x', 'route:GET:/q/x'])
+        ->and([$p['condition'], $p['branch']])->toBe(["config('a') && ! (config('b'))", 'after-if'])
+        ->and([$q['condition'], $q['branch']])->toBe(["config('a') && config('b')", 'if']);
+});
+
+it('keeps both chains when the repeated condition is a call that may give another answer the second time', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider('random_int(0, 1)', <<<'PHP'
+                $r = Route::prefix('p');
+                if (random_int(0, 1)) {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // Same text twice, but `random_int()` is not one answer: the negation can hold with the outer condition.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/p/x', 'route:GET:/q/x'])
+        ->and($graph->node('route:GET:/p/x')->meta['condition'])->toBe('random_int(0, 1) && ! (random_int(0, 1))');
+});
+
+it('drops the else of an if nested in the same condition, and keeps it for a changing call', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) {
+                    if (config('a')) {
+                        Route::prefix('one')->group(base_path('routes/shop.php'));
+                    } else {
+                        Route::prefix('two')->group(base_path('routes/shop.php'));
+                    }
+                }
+                if (random_int(0, 1)) {
+                    if (random_int(0, 1)) {
+                        Route::prefix('three')->group(base_path('routes/shop.php'));
+                    } else {
+                        Route::prefix('four')->group(base_path('routes/shop.php'));
+                    }
+                }
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/four/x', 'route:GET:/one/x', 'route:GET:/three/x']);
+});
