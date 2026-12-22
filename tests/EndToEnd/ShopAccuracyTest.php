@@ -72,6 +72,27 @@ function inertiaLinksAccuracy(): string
     );
 }
 
+/** The route and link layer of a scan with several domains and a URL prefix: only what EXPECTED.md states in full. */
+function multiDomainAccuracySection(): string
+{
+    $root = __DIR__.'/../Fixtures/apps/multi-domain';
+    $report = AccuracyReport::compare(
+        ExpectedGraph::fromFile($root.'/EXPECTED.md'),
+        Scanner::staticOnly()->scan($root)->graph,
+    );
+
+    return $report->section(
+        'Accuracy on the `multi-domain` fixture',
+        "The same scan, for an app with routes on several domains and under a URL prefix, compared with\n"
+        ."[EXPECTED.md](../tests/Fixtures/apps/multi-domain/EXPECTED.md) (see\n"
+        ."[ADR 0034](decisions/0034-domains-and-relative-links.md)). Only the route and link layer is scored: the\n"
+        ."`route`, `page` and `ui_element` nodes and the edges `renders`, `includes`, `contains` and `navigates_to`.\n"
+        .'A link is scored by the route it reaches, so a link to the wrong domain is a wrong edge.',
+        ['renders', 'includes', 'contains', 'navigates_to'],
+        ['route', 'page', 'ui_element'],
+    );
+}
+
 it('reads every expected edge and node from EXPECTED.md', function () {
     $report = shopAccuracy();
 
@@ -89,7 +110,7 @@ it('emits no edge or node the ground truth does not have', function () {
 });
 
 it('keeps docs/accuracy.md current', function () {
-    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy().inertiaLinksAccuracy();
+    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy().inertiaLinksAccuracy().multiDomainAccuracySection();
     fwrite(STDOUT, "\n".$markdown);
 
     if (getenv('MAPIT_UPDATE_ACCURACY')) {

@@ -293,7 +293,9 @@ result in `metadata.problems`, so the viewer and `mapit:doctor` show the same li
 | `Commands\DoctorCommand` | Scans, prints each problem with its place and fix, writes nothing. Exit 1 when any problem is high, 2 for a bad `--severity`. |
 
 `tests/EndToEnd/ShopAccuracyTest.php` scores a whole scan of `shop` against `EXPECTED.md`
-and keeps [accuracy.md](accuracy.md) current.
+and keeps [accuracy.md](accuracy.md) current. `tests/EndToEnd/MultiDomainAccuracyTest.php` scores the route and link
+layer of `multi-domain` (domains, a URL prefix, relative and full-URL links) the same way, and asserts the
+fixture's "must not be emitted" list; its table is in `accuracy.md` too.
 
 ## Viewer (`src/Output/HtmlWriter.php`, `resources/viewer`)
 
