@@ -377,6 +377,9 @@ runtime mode a route the static reader could not read keeps the URI the router r
 | Where | Meta |
 |---|---|
 | `route` node | `read_with_host` (the `--host` whose run alone loaded the route, ADR 0042) |
+| `route` node | `condition` (the `if`, `elseif`, `else`, ternary or loop condition the route was read under, as written; nested ones joined with ` && `, three at most); `branch` (`if`, `elseif`, `else`, `loop`, `after-if`); `condition_site` (`{file, line}` of the outermost `if`; for a route file that loads under a condition, that `if`); `condition_kind` (`request_host`, `console`, `env_config`, `other`, by syntax only). Absent on a route read in the plain context. Mapit records a condition and never evaluates it (ADR 0034, amendment) |
+| `route` node | `variants` (how many routes are one definition: the same file, line and name), `variant_of` (the id of the one read first); only when there are two or more |
+| `navigates_to` / `submits_to` edge | `variants` (a route name that reaches variants of one definition: how many; the edges stay `inferred`) |
 | `route` node | `domain_source` (`literal`, `env:<KEY>`, `config:<key>`, `expression`); `prefix_source` (same values, only when a prefix was not a literal); `domain_params` (names in a wildcard domain, `['tenant']`); `uri_unreadable: true` when a prefix could not be read (the route is not matched by URI) |
 | `navigates_to` / `submits_to` edge from a `ui_element` (and `href` from a `Route::redirect()` to a full URL) | `href` (as written, only when it differs from the target URI); `relative: true`; `base_route` (id of the route that rendered the page, used as the base); `via`: `relative`, `domain-match`, `any-domain` or `assumed-root` |
 | placeholder `route:?:` node | `domain` and `base` (the URI of the base route) when known |

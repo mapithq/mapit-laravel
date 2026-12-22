@@ -4,6 +4,9 @@ All notable changes to `mapit` will be documented in this file.
 
 ## Unreleased
 
+### Added
+- A route read under an `if`, `elseif`, `else`, ternary or loop now says why (ADR 0034, amendment): `meta.condition` (as written), `meta.branch`, `meta.condition_site` (the `if`, also for a route file that loads under a condition, in a provider or in `withRouting(then:)`) and `meta.condition_kind` (`request_host`, `console`, `env_config`, `other`, by syntax only). Routes that are one definition read more than once get `meta.variants` and `meta.variant_of`, and the name edges that reach them get `meta.variants`. Nothing is evaluated, so every branch is still read; route ids, edges and `schema_version` (1) do not change.
+
 ### Fixed
 - A plain `<a>` in a Vue, React or Svelte component is now read (ADR 0027, amendment): a `link` element with an edge to the route its `href` or `route()` names, or to the visit its cancelling click handler makes. Real apps gain elements; no existing `ui_element` id changes, and `schema_version` stays 1. A dead name (`<a :href="route('orders.gone')">`) is now a `broken_link` `high` in `mapit:doctor`, which can exit 1 for an app that passed before. When the Inertia root view's document has a `<base href>`, relative anchors are unresolved (`reason: base-tag`).
 - A relative `href` in a Vue, React or Svelte component (`<Link href="settings">`, `router.visit('settings')`, `` :href="`orders/${id}`" ``) now leads to its route: it is resolved against the routes that render the page, as a Blade link is (ADR 0034). Before, the element had no edge and no unresolved entry. Through `<Link>`, `<Form>` or `use:inertia={{ href }}` on a nested page the edge is `inferred`, because `@inertiajs/core` 2.0.15 to 3.9 sends a bare `settings` elsewhere; `./settings` stays `certain`. A relative link that no route answers is now in `metadata.unresolved` and `mapit:doctor`. `schema_version` stays 1 and no `ui_element` id changes.

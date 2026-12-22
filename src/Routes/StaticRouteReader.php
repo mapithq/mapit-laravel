@@ -4,6 +4,8 @@ namespace Mapit\Routes;
 
 use Illuminate\Support\Str;
 use Mapit\Inertia\PropReader;
+use Mapit\Support\AppFunctions;
+use Mapit\Support\ConditionKind;
 use Mapit\Support\PhpParserFactory;
 use Mapit\Support\ProjectFiles;
 use PhpParser\Node;
@@ -16,6 +18,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
+use PhpParser\PrettyPrinter\Standard;
 
 /**
  * Reads routes from `routes/*.php` by AST only (ADR 0006). Starts from the files
@@ -104,6 +107,11 @@ final class StaticRouteReader
     /** @var int how many statements deep (if, foreach, ...) the walk is, in the current scope */
     private int $branch = 0;
 
+    /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
+    private const MAX_CONDITIONS = 3;
+
+    private ?AppFunctions $appFunctions = null;
+
     /**
      * @param  list<string>|null  $anyVerbs  the verbs `Route::any()` and `Route::redirect()` register,
      *                                       when the caller knows them (the booted router does)
@@ -123,6 +131,7 @@ final class StaticRouteReader
         $this->providerVisiting = [];
         $this->variables = [];
         $this->branch = 0;
+        $this->appFunctions = null;
 
         $call = $this->routingCall($files);
         foreach ($call === null ? [] : $this->routingEntries($call) as $entry) {
@@ -406,8 +415,11 @@ final class StaticRouteReader
         foreach ($routes as $route) {
             $key = implode('#', [$route->id(), $route->name, $route->file, $route->line, json_encode($route->action), implode(',', array_map(static fn (MiddlewareUse $m): string => $m->id.implode(',', $m->parameters), $route->middleware))]);
             if (! isset($seen[$key])) {
-                $seen[$key] = true;
+                $seen[$key] = count($unique);
                 $unique[] = $route;
+            } elseif ($route->condition === null && $unique[$seen[$key]]->condition !== null) {
+                // Read plain once and under a condition once: it runs whatever the condition says.
+                $unique[$seen[$key]] = $route;
             }
         }
 
@@ -439,6 +451,12 @@ final class StaticRouteReader
                 $this->walkExpr($stmt->expr, $file, $ctx);
             } elseif ($stmt instanceof Stmt\ClassLike || $stmt instanceof Stmt\Function_ || $stmt instanceof Stmt\ClassMethod) {
                 continue;
+            } elseif ($stmt instanceof Stmt\If_) {
+                $this->walkIf($stmt, $file, $ctx);
+            } elseif ($stmt instanceof Stmt && ($loop = $this->loopCondition($stmt, $file)) !== null) {
+                $this->branch++;
+                $this->walk($stmt->stmts, $file, $this->withCondition($ctx, $loop));
+                $this->branch--;
             } elseif ($stmt instanceof Stmt) {
                 $this->branch++;
                 foreach ($stmt->getSubNodeNames() as $name) {
@@ -452,6 +470,107 @@ final class StaticRouteReader
                 $this->branch--;
             }
         }
+    }
+
+    /**
+     * `if`, `elseif` and `else` each read their statements under the condition that picks them. `else`
+     * carries the condition of its `if` (the one that was false), as written.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private function walkIf(Stmt\If_ $if, string $file, array $ctx): void
+    {
+        $this->branch++;
+        $line = $if->getStartLine();
+        $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line)));
+        foreach ($if->elseifs as $elseif) {
+            $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine())));
+        }
+        if ($if->else !== null) {
+            $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line)));
+        }
+        $this->branch--;
+    }
+
+    /** @return array{text: string, branch: string, file: string, line: int, kind: string}|null */
+    private function loopCondition(Stmt $stmt, string $file): ?array
+    {
+        $line = $stmt->getStartLine();
+
+        return match (true) {
+            $stmt instanceof Stmt\Foreach_ => $this->conditionEntry($stmt->expr, 'loop', $file, $line, 'foreach ('.$this->printed($stmt->expr, $file).' as ...)'),
+            $stmt instanceof Stmt\While_, $stmt instanceof Stmt\Do_ => $this->conditionEntry($stmt->cond, 'loop', $file, $line, 'while ('.$this->printed($stmt->cond, $file).')'),
+            $stmt instanceof Stmt\For_ => ['text' => 'for (...)', 'branch' => 'loop', 'file' => $file, 'line' => $line, 'kind' => ConditionKind::OTHER],
+            default => null,
+        };
+    }
+
+    /** @return array{text: string, branch: string, file: string, line: int, kind: string} */
+    private function conditionEntry(Expr $condition, string $branch, string $file, int $line, ?string $text = null): array
+    {
+        return [
+            'text' => $text ?? $this->printed($condition, $file),
+            'branch' => $branch,
+            'file' => $file,
+            'line' => $line,
+            'kind' => ConditionKind::of($condition, fn (string $name): ?Expr => $this->helperReturn($name)),
+        ];
+    }
+
+    /** The condition as the source says it, on one line (names are not resolved to `\\app()`). */
+    private function printed(Expr $expr, string $file): string
+    {
+        $start = $expr->getStartFilePos();
+        $end = $expr->getEndFilePos();
+        $text = $start >= 0 && $end >= $start
+            ? substr($this->files->read($file), $start, $end - $start + 1)
+            : (new Standard)->prettyPrintExpr($expr);
+        $text = trim(preg_replace('/\s+/', ' ', $text) ?? '');
+
+        return mb_strlen($text) > 200 ? mb_substr($text, 0, 197).'...' : $text;
+    }
+
+    /** The one expression a helper function of the app returns, when its whole body is a single `return`. */
+    private function helperReturn(string $name): ?Expr
+    {
+        $function = ($this->appFunctions ??= AppFunctions::of($this->files))->find($name);
+        if ($function === null) {
+            return null;
+        }
+        $stmts = array_values(array_filter($function['node']->stmts, static fn ($s): bool => ! $s instanceof Stmt\Nop));
+
+        return count($stmts) === 1 && $stmts[0] instanceof Stmt\Return_ ? $stmts[0]->expr : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @param  array{text: string, branch: string, file: string, line: int, kind: string}  $entry
+     * @return array<string, mixed>
+     */
+    private function withCondition(array $ctx, array $entry): array
+    {
+        $ctx['conds'][] = $entry;
+
+        return $ctx;
+    }
+
+    /**
+     * A context that came from a variable also runs under the conditions of the code that uses it.
+     *
+     * @param  array<string, mixed>  $start
+     * @param  array<string, mixed>  $ctx
+     * @return array<string, mixed>
+     */
+    private function mergeConditions(array $start, array $ctx): array
+    {
+        foreach ($ctx['conds'] as $entry) {
+            $known = array_filter($start['conds'], static fn (array $c): bool => $c['file'] === $entry['file'] && $c['line'] === $entry['line'] && $c['branch'] === $entry['branch']);
+            if ($known === []) {
+                $start['conds'][] = $entry;
+            }
+        }
+
+        return $start;
     }
 
     /** Runs a walk with its own variables: a method, a file or a callback does not see the caller's. */
@@ -473,6 +592,14 @@ final class StaticRouteReader
         }
         if ($expr instanceof Expr\Assign && $expr->var instanceof Expr\Variable && is_string($expr->var->name)) {
             $this->assign($expr->var->name, $expr->expr, $file, $ctx);
+
+            return;
+        }
+        if ($expr instanceof Expr\Ternary) {
+            if ($expr->if !== null) {
+                $this->walkExpr($expr->if, $file, $this->withCondition($ctx, $this->conditionEntry($expr->cond, 'if', $file, $expr->getStartLine())));
+            }
+            $this->walkExpr($expr->else, $file, $this->withCondition($ctx, $this->conditionEntry($expr->cond, 'else', $file, $expr->getStartLine())));
 
             return;
         }
@@ -508,7 +635,7 @@ final class StaticRouteReader
 
         // A chain that starts at a variable continues every context the variable may hold.
         foreach ($resolved[0] as $start) {
-            $this->chainFrom($resolved[1], $file, $start);
+            $this->chainFrom($resolved[1], $file, $this->mergeConditions($start, $ctx));
         }
     }
 
@@ -597,12 +724,35 @@ final class StaticRouteReader
                 foreach ($resolved[1] as $call) {
                     $start = $this->applyAttribute($start, $call['name'], $call['args'], $file, $call['line']);
                 }
-                $contexts[] = $start;
+                $contexts[] = $this->mergeConditions($start, $ctx);
             }
-            $this->variables[$name] = $this->branch > 0 ? [...($this->variables[$name] ?? []), ...$contexts] : $contexts;
+            $this->variables[$name] = $this->branch > 0 ? [...$this->afterIf($this->variables[$name] ?? [], $ctx), ...$contexts] : $contexts;
         } elseif ($this->branch === 0) {
             unset($this->variables[$name]);
         }
+    }
+
+    /**
+     * The chains a variable held before an `if` assigned it again are read after that `if` too: they are the
+     * ones that run when the condition is false. Marked `after-if` with the condition that decided.
+     *
+     * @param  list<array<string, mixed>>  $held
+     * @param  array<string, mixed>  $ctx
+     * @return list<array<string, mixed>>
+     */
+    private function afterIf(array $held, array $ctx): array
+    {
+        if ($ctx['conds'] === []) {
+            return $held;
+        }
+        foreach ($held as $i => $start) {
+            if ($start['conds'] === []) {
+                $held[$i]['conds'] = $ctx['conds'];
+                $held[$i]['conds'][array_key_last($ctx['conds'])]['branch'] = 'after-if';
+            }
+        }
+
+        return $held;
     }
 
     /** @return list<array{name: string, args: list<Arg>, line: int}>|null root call first */
@@ -1108,11 +1258,19 @@ final class StaticRouteReader
             $middleware[] = $use;
         }
 
+        // The conditions that count (outermost first, at most three): the text, the branch of the last one, the
+        // `if` that guards the route, and what the conditions ask about. Never a value (ADR 0034, amendment).
+        $conds = array_slice($ctx['conds'], 0, self::MAX_CONDITIONS);
+
         return new RouteDefinition(
             $methods, $uri, $ctx['domain'], $name, $action, $middleware, $file, $line, $this->lineOf($file, $line),
             domainSource: $ctx['domain'] === null ? null : $ctx['domainSource'],
             prefixSource: $ctx['prefixSource'],
             uriUnreadable: $ctx['prefixSource'] !== null,
+            condition: $conds === [] ? null : implode(' && ', array_column($conds, 'text')),
+            branch: $conds === [] ? null : $conds[array_key_last($conds)]['branch'],
+            conditionSite: $conds === [] ? null : ['file' => $conds[0]['file'], 'line' => $conds[0]['line']],
+            conditionKind: $conds === [] ? null : ConditionKind::strongest(...array_column($conds, 'kind')),
         );
     }
 
@@ -1122,7 +1280,7 @@ final class StaticRouteReader
      */
     private function context(string $prefix = '', array $middleware = [], ?string $prefixSource = null): array
     {
-        return ['prefix' => $prefix, 'prefixSource' => $prefixSource, 'name' => '', 'domain' => null, 'domainSource' => null, 'namespace' => null, 'controller' => null, 'middleware' => $middleware, 'without' => []];
+        return ['prefix' => $prefix, 'prefixSource' => $prefixSource, 'name' => '', 'domain' => null, 'domainSource' => null, 'namespace' => null, 'controller' => null, 'middleware' => $middleware, 'without' => [], 'conds' => []];
     }
 
     /** @param  list<Arg>  $args @return list<MiddlewareUse> */

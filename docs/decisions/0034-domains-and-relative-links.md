@@ -189,6 +189,37 @@ A relative pattern (`` `orders/${id}` ``) is resolved against each base, then ma
 `inferred` edge only when exactly one route fits, with `meta.relative` and `meta.base_route`. A pattern that starts
 with a hole is skipped, because the hole may be a whole URL. A page with a `<base href>` gives no edge.
 
+## Amendment: routes read under a condition (2026-12-22)
+
+Mapit still reads every branch of an `if`, `elseif`, `else`, ternary or loop (a condition is never evaluated), so one
+route definition can give two or three route nodes. Each route read under a condition now says why:
+
+- `meta.condition`: the condition as the source writes it, on one line (`config('shop.beta')`). Nested conditions are
+  joined with ` && `, outermost first, three at most. An `else` carries the condition of its `if`, the one that was
+  false. A loop gives `foreach (<expr> as ...)` or `while (<expr>)`.
+- `meta.branch`: the branch of the last condition joined: `if`, `elseif`, `else`, `loop`, or `after-if` for the chain a
+  group variable held before an `if` assigned it again.
+- `meta.condition_site`: `{file, line}` of the outermost `if`. When the condition decides whether a route file loads
+  (`if (...) { $this->mapPanelRoutes(); }`, an `if` in the `then:` closure of `withRouting()`), it is that `if`, not
+  the route call inside the file.
+- `meta.condition_kind`, decided by the syntax of the condition and never by a value: `request_host` (`$_SERVER`,
+  `request()`, `Request::`, `$request->`, `url()->`, `app('request')`), `console` (`runningInConsole()`,
+  `runningUnitTests()`, `PHP_SAPI`, `php_sapi_name()`), `env_config` (`env()`, `config()`, `app()->environment()`,
+  `isLocal()`, `isProduction()`) or `other`. A mixed condition takes the first kind in that order. A helper function of
+  the app (declared in a file `composer.json` autoloads) is followed one level when its body is a single `return`; a
+  longer body is `other`.
+- `meta.variants` and `meta.variant_of`: routes that are one definition (the same file, line and name) read more
+  than once get the count and the id of the one read first. An edge that a route name splits over such routes gets
+  `meta.variants` too; it stays `inferred`.
+
+A route read in the plain context has none of these, and a route read both plain and under a condition is plain,
+because it runs whatever the condition says. Route ids do not change and `schema_version` stays 1.
+
+A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
+existing rule that `env()`, environment and request checks are not decided stands. A runtime scan from the command
+line has no request host, so a file guarded by a `request_host` condition is missing from it; the doctor will say so
+in a later change (`route_file_not_loaded_at_runtime`).
+
 ## Consequences
 
 - Ids of routes with a non-literal domain change once. Saved graphs and diffs that hold them will show
