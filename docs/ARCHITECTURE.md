@@ -296,6 +296,11 @@ result in `metadata.problems`, so the viewer and `mapit:doctor` show the same li
 and keeps [accuracy.md](accuracy.md) current. `tests/EndToEnd/MultiDomainAccuracyTest.php` scores the route and link
 layer of `multi-domain` (domains, a URL prefix, relative and full-URL links) the same way, and asserts the
 fixture's "must not be emitted" list; its table is in `accuracy.md` too.
+`tests/EndToEnd/UiLegacyAccuracyTest.php` does the same for the UI layer of `ui-legacy` (legacy `@component`,
+embedded and full-page Livewire components, script buttons, translated labels): the `page` and `ui_element` nodes and
+the `includes`, `triggers` and `navigates_to` edges are scored in `accuracy.md`; `submits_to`, each edge's confidence
+and `via`, labels, the `unresolved` entries and the "must not be emitted" list are asserted in the test. The `legacy_includes`
+table of that `EXPECTED.md` is merged into `includes` for scoring.
 
 ## Viewer (`src/Output/HtmlWriter.php`, `resources/viewer`)
 

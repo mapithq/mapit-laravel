@@ -6,7 +6,7 @@
             {{ $row->name }}
         @endslot
         @slot('actions')
-            <span class="row-actions">{{ $row->state }}</span>
+            <span class="row-actions">{{ $row->state }}</span> <a href="{{ route('orders.show', $row) }}">Details</a>
         @endslot
     @endcomponent
 @endforeach

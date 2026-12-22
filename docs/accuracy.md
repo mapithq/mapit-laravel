@@ -214,3 +214,33 @@ A link is scored by the route it reaches, so a link to the wrong domain is a wro
 ## Wrong edges
 
 None.
+
+# Accuracy on the `ui-legacy` fixture
+
+The same scan, for an app with legacy `@component` views, embedded Livewire components, script buttons and
+translated button labels, compared with
+[EXPECTED.md](../tests/Fixtures/apps/ui-legacy/EXPECTED.md) (see
+[ADR 0039](decisions/0039-livewire-embeds-and-script-buttons.md)). Only the UI layer is scored: the `page` and
+`ui_element` nodes and the edges `includes`, `triggers` and `navigates_to`. The `submits_to` edges, labels, the `directive`
+and `via` of each `includes` edge, the confidence of each edge and the unresolved entries are checked in `tests/EndToEnd/UiLegacyAccuracyTest.php`.
+
+## Edges
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `includes` | 11 | 11 | 11 | 0 | 0 | 2 | 100.0% | 100.0% |
+| `navigates_to` | 4 | 4 | 4 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `triggers` | 4 | 4 | 4 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 19 | 19 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
+
+## Nodes
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `page` | 13 | 13 | 13 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `ui_element` | 38 | 38 | 38 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 51 | 51 | 51 | 0 | 0 | 0 | 100.0% | 100.0% |
+
+## Wrong edges
+
+None.
