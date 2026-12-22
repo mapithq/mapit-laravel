@@ -53,5 +53,6 @@ it('guards an include only when every include of that view agrees', function () 
 it('adds no policy or middleware edge for a role directive', function () {
     $types = array_unique(array_map(fn ($e) => $e->type->value, scanBladeRoles()->edges()));
 
-    expect($types)->not->toContain('authorized_by', 'protected_by');
+    expect($types)->not->toContain('authorized_by')
+        ->not->toContain('protected_by');
 });

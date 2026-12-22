@@ -87,10 +87,8 @@ it('emits none of what the multi-domain ground truth forbids', function () {
     $graph = multiDomain()->graph;
     $links = links(multiDomain());
 
-    expect(array_keys($links))->not->toContain(
-        'ui_element:v2.products:link:GET:/login|route:GET:admin.example.test/login',
-        'ui_element:admin.login:link:GET:/login|route:GET:shop.example.test/help',
-    )
+    expect(array_keys($links))->not->toContain('ui_element:v2.products:link:GET:/login|route:GET:admin.example.test/login')
+        ->not->toContain('ui_element:admin.login:link:GET:/login|route:GET:shop.example.test/help')
         ->and($links['ui_element:admin.login:link:GET:/login|route:GET:/login'] ?? 'absent')->not->toStartWith('certain')
         ->and($graph->node('route:GET:/offers'))->toBeNull()
         ->and($graph->node('route:GET:/reports'))->toBeNull()

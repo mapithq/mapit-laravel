@@ -121,7 +121,8 @@ it('honours the "must not be emitted" list of EXPECTED.md', function () {
         expect(json_encode($edge->meta))->not->toContain('other.test');
     }
     // 10: no bare-URI route for an unreadable prefix, and no link reaches one.
-    expect($ids)->not->toContain('route:GET:/offers', 'route:GET:/settings');
+    expect($ids)->not->toContain('route:GET:/offers')
+        ->not->toContain('route:GET:/settings');
     foreach ($links as $link) {
         expect($link['to'])->not->toContain('{?}')->not->toContain('{config(');
     }
