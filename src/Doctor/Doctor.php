@@ -4,6 +4,7 @@ namespace Mapit\Doctor;
 
 use Mapit\Doctor\Checks\BrokenLinks;
 use Mapit\Doctor\Checks\Check;
+use Mapit\Doctor\Checks\ConditionalRouteFiles;
 use Mapit\Doctor\Checks\MissingAuth;
 use Mapit\Doctor\Checks\MissingCsrf;
 use Mapit\Doctor\Checks\ModelsWithoutMigrations;
@@ -31,6 +32,7 @@ final class Doctor
             new MissingCsrf,
             new MissingAuth,
             new OrphanedRoutes,
+            new ConditionalRouteFiles,
             new UnroutedActions,
             new ModelsWithoutMigrations,
             new TablesWithoutModels,
@@ -42,9 +44,9 @@ final class Doctor
      * @param  list<array<string, mixed>>  $unresolved  `metadata.unresolved`
      * @return list<Problem> most severe first
      */
-    public function diagnose(Graph $graph, array $unresolved = [], ?ProjectFiles $files = null): array
+    public function diagnose(Graph $graph, array $unresolved = [], ?ProjectFiles $files = null, ?string $scanMode = null): array
     {
-        $index = new GraphIndex($graph, $unresolved, $files);
+        $index = new GraphIndex($graph, $unresolved, $files, $scanMode);
         $problems = [];
         foreach ($this->checks as $check) {
             foreach ($check->run($index) as $problem) {
