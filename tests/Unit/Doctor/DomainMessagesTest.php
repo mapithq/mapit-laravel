@@ -1,6 +1,9 @@
 <?php
 
+use Mapit\Doctor\Checks\UnresolvedReferences;
+use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Routes;
+use Mapit\Graph\Graph;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Scanner;
@@ -41,6 +44,30 @@ it('names the domain in the orphaned route messages of the multi-domain fixture'
 it('says which domain and base an unresolved relative link was asked from', function () {
     $messages = domainProblemMessages('unresolved');
 
-    expect($messages)->toContain('No route for GET /pricing (relative to /{locale}/v2/products on shop.example.test).')
+    expect($messages)->toContain('No route for GET /{locale}/v2/pricing (relative to /{locale}/v2/products on shop.example.test).')
         ->and($messages)->toContain('No route for GET /login (relative to /).');
+});
+
+/** @param  array<string, mixed>  $target */
+function unresolvedMessage(array $target): string
+{
+    $entry = ['kind' => 'placeholder', 'id' => 'route:?:/x', 'evidence' => ['resources/views/a.blade.php:2'], 'target' => ['by' => 'uri', 'value' => '/x', 'method' => 'GET', ...$target]];
+    $problems = iterator_to_array((new UnresolvedReferences)->run(new GraphIndex(new Graph, [$entry])), false);
+
+    return $problems[0]->message;
+}
+
+it('says the domain a link was asked on when it is not relative', function () {
+    expect(unresolvedMessage(['domain' => 'admin.example.test']))->toBe('No route for GET /x on admin.example.test.')
+        ->and(unresolvedMessage([]))->toBe('No route for GET /x.');
+});
+
+it('prints the path that was asked, not the one written', function () {
+    expect(unresolvedMessage(['value' => '/pricing', 'path' => '/{locale}/v2/pricing', 'relative' => true, 'base' => '/{locale}/v2/products', 'domain' => 'shop.example.test']))
+        ->toBe('No route for GET /{locale}/v2/pricing (relative to /{locale}/v2/products on shop.example.test).');
+});
+
+it('names no base when the links disagree on it', function () {
+    expect(unresolvedMessage(['relative' => true]))->toBe('No route for GET /x.')
+        ->and(unresolvedMessage(['relative' => true, 'domain' => 'shop.example.test']))->toBe('No route for GET /x on shop.example.test.');
 });

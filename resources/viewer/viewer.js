@@ -80,7 +80,7 @@ function el(tag, attrs, ...children) {
 const $ = id => document.getElementById(id);
 const dot = type => el('span', { class: 'dot', style: 'background:' + (COLORS[type] || '#888'), title: type });
 /* A route that answers on one domain only says so: two `/login` routes on different domains must not look alike. */
-const domainChip = node => node.type === 'route' && typeof node.meta.domain === 'string' && node.meta.domain ? el('span', { class: 'domain', title: 'This route answers only on ' + node.meta.domain }, node.meta.domain) : null;
+const domainChip = node => node.type === 'route' && !node.meta.unresolved && typeof node.meta.domain === 'string' && node.meta.domain ? el('span', { class: 'domain', title: 'This route answers only on ' + node.meta.domain }, node.meta.domain) : null;
 const label = node => el('bdi', { dir: 'auto', title: node.meta.label_key ? 'Text for the key ' + node.meta.label_key : node.meta.label_expr ? 'Text built in code: ' + node.meta.label_expr : null }, node.label, domainChip(node) ? ' ' : null, domainChip(node));
 const nodeLink = (id, extra) => {
   const n = nodes.get(id);
@@ -371,7 +371,7 @@ function renderGraph() {
     else if (view.collapsed) $('graph-note').textContent = `${view.collapsed} shared node(s) (a layout, a component or a node with more than ${HUB} links) are shown but not opened. Select one to list its links.`;
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
-  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
+  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
   cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
   cy.style(graphStyle());
   cy.resize();
@@ -768,8 +768,8 @@ function unresolvedText(u) {
   if (t.by === 'view') return ['View ', code(t.value), ' was not found.'];
   if (t.by === 'action') return ['No route uses ', code(t.value), '.'];
   if (t.by === 'uri') {
-    const where = t.relative ? ` (relative to ${t.base || '/'}${t.domain ? ' on ' + t.domain : ''})` : t.domain ? ' on ' + t.domain : '';
-    return ['No route for ', code(`${t.method || 'GET'} ${t.value}`), where, '.'];
+    const where = t.relative && t.base ? ` (relative to ${t.base}${t.domain ? ' on ' + t.domain : ''})` : t.domain ? ' on ' + t.domain : '';
+    return ['No route for ', code(`${t.method || 'GET'} ${t.path || t.value}`), where, '.'];
   }
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];

@@ -83,11 +83,12 @@ it('links the multi-domain fixture exactly as its ground truth says', function (
     $placeholder = $scan->graph->node('route:?:/pricing');
     expect($placeholder->meta['domain'])->toBe('shop.example.test')
         ->and($placeholder->meta['base'])->toBe('/{locale}/v2/products')
-        ->and($scan->graph->node('route:?:/login')->meta)->not->toHaveKeys(['domain', 'base']);
+        ->and($scan->graph->node('route:?:/login')->meta)->not->toHaveKey('domain')
+        ->and($scan->graph->node('route:?:/login')->meta['base'])->toBe('/');
 
     $targets = array_column(array_filter($scan->metadata['unresolved'], static fn (array $u): bool => $u['kind'] === 'placeholder'), 'target', 'id');
-    expect($targets['route:?:/pricing'])->toBe(['by' => 'uri', 'value' => '/pricing', 'domain' => 'shop.example.test', 'base' => '/{locale}/v2/products', 'relative' => true])
-        ->and($targets['route:?:/login'])->toBe(['by' => 'uri', 'value' => '/login', 'relative' => true]);
+    expect($targets['route:?:/pricing'])->toBe(['by' => 'uri', 'value' => '/pricing', 'domain' => 'shop.example.test', 'base' => '/{locale}/v2/products', 'relative' => true, 'path' => '/{locale}/v2/pricing'])
+        ->and($targets['route:?:/login'])->toBe(['by' => 'uri', 'value' => '/login', 'base' => '/', 'relative' => true]);
 });
 
 it('is certain for one base, from a view a controller renders through a layout, three levels up', function () {

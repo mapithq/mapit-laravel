@@ -275,7 +275,7 @@ final class Resolver
     private function byUri(Node $node, string $key, array $edges, RouteMatcher $matcher, PageBases $pages, array &$nodes, bool $assetOnly, bool $computed, array &$renames, array &$unlinked, array &$unresolved, array &$assets, array &$linked, array &$moved, array &$replaced): void
     {
         $method = $node->meta['method'] ?? 'GET';
-        $found = $missed = $domains = $bases = $reasons = [];
+        $found = $missed = $domains = $bases = $reasons = $paths = [];
         $relative = true;
         foreach ($edges as $edge) {
             [$asks, $via, $reason] = $this->asks($edge, (string) $node->meta['uri'], $pages, $nodes);
@@ -287,9 +287,10 @@ final class Resolver
                 $missed[] = $edge;
                 $relative = $relative && ($edge->meta['relative'] ?? false) === true;
                 $reasons[$reason ?? ''] = true;
-                foreach ($asks ?: [['domain' => null, 'base' => null]] as $ask) {
+                foreach ($asks ?: [['path' => '', 'domain' => null, 'base' => null]] as $ask) {
                     $domains[$ask['domain'] ?? ''] = true;
                     $bases[$ask['base'] ?? ''] = true;
+                    $paths[$ask['path']] = true;
                 }
             } else {
                 $found[$edge->id()] = $match;
@@ -337,7 +338,9 @@ final class Resolver
         $unlinked[$key] = true;
         $target = $this->lookedFor($asked, $computed ? 'computed_no_route' : $only($reasons));
         if ($target !== null) {
-            $target += $where + array_filter(['relative' => $missed !== [] && $relative]);
+            // The path that was asked, when it is not the one written: a relative link, or a page under a prefix.
+            $path = $only($paths);
+            $target += $where + array_filter(['relative' => $missed !== [] && $relative, 'path' => $path !== $target['value'] ? $path : null]);
         }
         $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $evidence, null, $target);
     }
@@ -385,7 +388,7 @@ final class Resolver
             default => [],
         };
         if ($bases === []) {
-            return [[$ask(RelativeUrl::resolve('/', $href), null)], 'assumed-root', null];
+            return [[$ask(RelativeUrl::resolve('/', $href), null, null, '/')], 'assumed-root', null];
         }
 
         // A route under a prefix that cannot be read gives no base. When another route gives one, the

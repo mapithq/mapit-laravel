@@ -235,5 +235,4 @@ Why each row is what it is:
 The nodes and links above are what a scan gives. Each change of the series removes something here; the last one
 deletes this section.
 
-- `mapit:doctor` does not yet name the domain or the base in its "no route" message.
 - There is no scored accuracy test for this file yet.
