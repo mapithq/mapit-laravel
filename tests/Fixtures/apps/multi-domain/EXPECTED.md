@@ -84,7 +84,7 @@ Two more nodes are unresolved placeholders (`route:?:/pricing`, `route:?:/login`
 | id | meta | defined at |
 |---|---|---|
 | `route:?:/pricing` | `domain` shop.example.test, `base` /{locale}/v2/products, no route exists at /{locale}/v2/pricing | — |
-| `route:?:/login` | no `domain`, no `base`: three routes match, none can be chosen | — |
+| `route:?:/login` | no `domain`, `base` /: the page has no route, so the link is resolved against `/`; three routes match, none can be chosen | — |
 
 ### `page`
 
@@ -235,5 +235,4 @@ Why each row is what it is:
 The nodes and links above are what a scan gives. Each change of the series removes something here; the last one
 deletes this section.
 
-- `mapit:doctor` does not yet name the domain or the base in its "no route" message.
 - There is no scored accuracy test for this file yet.
