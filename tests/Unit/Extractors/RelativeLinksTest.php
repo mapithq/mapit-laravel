@@ -389,3 +389,23 @@ it('prints the one path when every base asks for the same', function () {
     expect($target)->not->toHaveKey('several_bases')
         ->and(noRouteMessages($scan))->toBe(['No route for GET /pricing.']);
 });
+
+it('does not say a relative link is missing when its route exists under the page base', function () {
+    $scan = relativeApp($this, "Route::view('/admin/users', 'users');\nRoute::view('/reports', 'reports');", [
+        'resources/views/users.blade.php' => '<a href="reports">x</a>',
+        'resources/views/reports.blade.php' => '<p>r</p>',
+    ]);
+    $messages = noRouteMessages($scan);
+
+    // The link asks /admin/reports, which is not /reports: it is unresolved, and the message must say which path was asked.
+    expect($messages)->toBe(['No route for GET /admin/reports (relative to /admin/users).'])
+        ->and($messages)->not->toContain('No route for GET /reports.');
+});
+
+it('says the base tag of an Inertia root view is why a relative link is unknown', function () {
+    $scan = anchorApp($this, '<a href="settings">A</a>', [
+        'resources/views/app.blade.php' => '<head><base href="/">@inertiaHead</head><body>@inertia</body>',
+    ]);
+
+    expect(noRouteMessages($scan))->toBe(['No route for GET /settings (relative link on a page with <base href>, which Mapit does not follow).']);
+});

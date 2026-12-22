@@ -48,8 +48,10 @@ for (const e of data.edges) { push(out, e.from, e); push(inc, e.to, e); }
 
 const livewireViews = new Set(data.edges.filter(isEmbed).map(e => e.to));
 /* Buttons that only JavaScript handles lead nowhere: they stay off the map until asked for (ADR 0039). */
-const isScriptButton = id => nodes.get(id).meta.handler === 'script';
-const scriptButtons = data.nodes.filter(n => n.meta.handler === 'script').length;
+/* A script element with a navigates_to / submits_to edge still goes somewhere (a link with a tracking handler), so it stays. */
+const isScriptButton = id => nodes.get(id).meta.handler === 'script'
+  && !(out.get(id) || []).some(e => e.type === 'navigates_to' || e.type === 'submits_to');
+const scriptButtons = data.nodes.filter(n => isScriptButton(n.id)).length;
 
 /* A page that is really a part of other pages: a layout or component, or a view that others include and no route or controller renders. */
 const renderedIds = new Set(data.edges.filter(e => e.type === 'renders').map(e => e.to));
