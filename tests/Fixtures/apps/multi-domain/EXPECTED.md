@@ -11,9 +11,8 @@ the rules of the ADR, without looking at extractor output. Paths are relative to
 `file:line` references are checked by `tests/Unit/Fixtures/MultiDomainFixtureTest.php`: if you edit the
 fixture, update the lines here in the same change.
 
-**This file describes the finished behaviour.** The scored accuracy test arrives
-with the last change of the series. See
-[What a scan still gets wrong](#what-a-scan-still-gets-wrong).
+**This file is scored** by `tests/EndToEnd/MultiDomainAccuracyTest.php`, which also asserts the
+"must not be emitted" list; the numbers are in [accuracy.md](../../../../docs/accuracy.md).
 
 Unless a row says otherwise, `confidence` is `certain`.
 
@@ -50,7 +49,7 @@ Unless a row says otherwise, `confidence` is `certain`.
 | `page` | 18 | | `includes` | 2 |
 | `ui_element` | 12 | | `contains` | 12 |
 | | | | `navigates_to` | 16 |
-| **Total** | **46** | | **Total** | **47** |
+| **Total** | **46** | | **Total** | **46** |
 
 Two more nodes are unresolved placeholders (`route:?:/pricing`, `route:?:/login`), listed below.
 
@@ -232,7 +231,4 @@ Why each row is what it is:
 
 ## What a scan still gets wrong
 
-The nodes and links above are what a scan gives. Each change of the series removes something here; the last one
-deletes this section.
-
-- There is no scored accuracy test for this file yet.
+Nothing in this fixture. The limits that remain are in [known issues](../../../../docs/known-issues.md), R1 to R20.

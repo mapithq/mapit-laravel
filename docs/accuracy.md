@@ -183,3 +183,34 @@ are scored.
 ## Wrong edges
 
 None.
+
+# Accuracy on the `multi-domain` fixture
+
+The same scan, for an app with routes on several domains and under a URL prefix, compared with
+[EXPECTED.md](../tests/Fixtures/apps/multi-domain/EXPECTED.md) (see
+[ADR 0034](decisions/0034-domains-and-relative-links.md)). Only the route and link layer is scored: the
+`route`, `page` and `ui_element` nodes and the edges `renders`, `includes`, `contains` and `navigates_to`.
+A link is scored by the route it reaches, so a link to the wrong domain is a wrong edge.
+
+## Edges
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `contains` | 12 | 12 | 12 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `includes` | 2 | 2 | 2 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `navigates_to` | 16 | 16 | 16 | 0 | 0 | 13 | 100.0% | 100.0% |
+| `renders` | 16 | 16 | 16 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 46 | 46 | 46 | 0 | 0 | 13 | 100.0% | 100.0% |
+
+## Nodes
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `page` | 18 | 18 | 18 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `route` | 18 | 18 | 18 | 0 | 0 | 2 | 100.0% | 100.0% |
+| `ui_element` | 12 | 12 | 12 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 48 | 48 | 48 | 0 | 0 | 2 | 100.0% | 100.0% |
+
+## Wrong edges
+
+None.
