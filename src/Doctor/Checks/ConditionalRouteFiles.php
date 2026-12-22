@@ -76,7 +76,7 @@ final class ConditionalRouteFiles implements Check
 
             yield new Problem(
                 self::CODE, Severity::Medium,
-                in_array(ConditionKind::REQUEST_HOST, $kinds, true)
+                $kinds[0] === ConditionKind::REQUEST_HOST
                     ? "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, where \$_SERVER['HTTP_HOST'] is not set and request() is built from the app URL, so this file's routes are missing from the map."
                     : "{$file} is loaded only when {$condition} ({$site}). A runtime scan runs from the command line, so this file's routes are missing from the map.",
                 $first[0]['file'], $first[0]['line'],

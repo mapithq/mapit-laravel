@@ -46,7 +46,12 @@ function conditionalFileProblemsOfTemp(array $files, bool $runtime = true): arra
     }
 }
 
-function conditionalFileApp(string $condition, string $panel = "Route::view('/dashboard', 'panel.dashboard')->name('panel.dashboard');"): array
+/**
+ * @param  string  $else  appended after the `if` block (` else { ... }`)
+ * @param  string  $after  statements after it, inside the `routes()` callback
+ * @return array<string, string> path => contents (passed as parameters: a `str_replace` on a heredoc breaks on `\r\n` checkouts)
+ */
+function conditionalFileApp(string $condition, string $panel = "Route::view('/dashboard', 'panel.dashboard')->name('panel.dashboard');", string $else = '', string $after = ''): array
 {
     return [
         'app/Providers/RouteServiceProvider.php' => <<<PHP
@@ -64,7 +69,8 @@ function conditionalFileApp(string $condition, string $panel = "Route::view('/da
                 \$this->routes(function () {
                     if ({$condition}) {
                         Route::group([], base_path('routes/panel.php'));
-                    }
+                    }{$else}
+                    {$after}
                 });
             }
         }
@@ -125,8 +131,7 @@ it('reports a mixed condition as the request host when it asks about it, and nev
 });
 
 it('does not report a file that is also loaded without a condition', function () {
-    $files = conditionalFileApp("request()->getHost() === 'panel.shop.test'");
-    $files['app/Providers/RouteServiceProvider.php'] = str_replace('        });', "    Route::group([], base_path('routes/panel.php'));\n        });", $files['app/Providers/RouteServiceProvider.php']);
+    $files = conditionalFileApp("request()->getHost() === 'panel.shop.test'", after: "Route::group([], base_path('routes/panel.php'));");
 
     expect(conditionalFileProblemsOfTemp($files))->toBe([]);
 });
@@ -134,11 +139,7 @@ it('does not report a file that is also loaded without a condition', function ()
 it('tells the two files apart when both define the same URI, and reports the one that did not load', function () {
     $root = sys_get_temp_dir().'/mapit-condfiles-'.uniqid();
     $files = [
-        'app/Providers/RouteServiceProvider.php' => str_replace(
-            "Route::group([], base_path('routes/panel.php'));\n            }",
-            "Route::group([], base_path('routes/panel.php'));\n            } else {\n                Route::group([], base_path('routes/storefront.php'));\n            }",
-            conditionalFileApp("request()->getHost() === 'panel.shop.test'")['app/Providers/RouteServiceProvider.php'],
-        ),
+        ...conditionalFileApp("request()->getHost() === 'panel.shop.test'", else: " else {\n Route::group([], base_path('routes/storefront.php'));\n }"),
         'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('/', 'panel.home');\nRoute::view('/login', 'panel.login');\n",
         'routes/storefront.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('/', 'storefront.home');\nRoute::view('/login', 'storefront.login');\n",
     ];
@@ -178,14 +179,10 @@ it('uses only the conditions that load the file, not the ones inside it or its l
 });
 
 it('reports a file only when every guarded read of it asks about the host or the console', function () {
-    $twice = static fn (string $second): array => [
-        ...conditionalFileApp("request()->getHost() === 'panel.shop.test'"),
-        'app/Providers/RouteServiceProvider.php' => str_replace(
-            "Route::group([], base_path('routes/panel.php'));\n            }",
-            "Route::group([], base_path('routes/panel.php'));\n            }\n            if ({$second}) {\n                Route::prefix('again')->group(base_path('routes/panel.php'));\n            }",
-            conditionalFileApp("request()->getHost() === 'panel.shop.test'")['app/Providers/RouteServiceProvider.php'],
-        ),
-    ];
+    $twice = static fn (string $second): array => conditionalFileApp(
+        "request()->getHost() === 'panel.shop.test'",
+        after: "if ({$second}) { Route::prefix('again')->group(base_path('routes/panel.php')); }",
+    );
 
     // Another read under `config()` can load the file under the command line: not reported, whatever the order.
     expect(conditionalFileProblemsOfTemp($twice("config('shop.panel')")))->toBe([])

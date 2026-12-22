@@ -219,8 +219,8 @@ arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
-existing rule that `env()`, environment and request checks are not decided stands. A runtime scan from the command
-line has no request host, so a file guarded by a `request_host` condition is missing from it; the doctor says so
+existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
+line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so
 (`route_file_not_loaded_at_runtime`, below).
 
 The doctor reports it: `route_file_not_loaded_at_runtime` (`medium`), runtime mode only. A route file whose every read is
