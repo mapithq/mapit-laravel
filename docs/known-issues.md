@@ -90,6 +90,7 @@ S under a day, M a few days, L a week or more.
 | R13 | A bare relative `href` on `<Link>`, `<Form>` or `use:inertia={{ href }}` goes elsewhere with `@inertiajs/core` 2.0.15 to 3.9 on a nested page. Mapit does not read the installed version: it draws the browser's destination, `inferred`. | `<Link href="settings">` on `/admin/users` visits `/admin/admin/settings` | — |
 | R14 | `router.on()` listeners are not read: they run for every visit, not for an element a person uses. | `router.on('before', …)` | — |
 | R15 | A route file loaded with `$this->loadRoutesFrom(...)` (a package-style provider call) is not read in static mode, so its conditions are not marked either. Inside `switch`, `match` and `try`, routes are read but carry no condition: only `if`, `elseif`, `else`, the ternary and loops are marked. | `switch (config('shop.mode')) { case 'a': Route::...; }` | — |
+| R16 | When the host is unknown and several routes with a domain answer a URI, the link is unresolved and the "No route for GET /login" message of `mapit:doctor` does not list the domains that would answer. | `<a href="/login">` on a page no route renders, with `/login` on two domains | v0.2 |
 
 ## Permissions
 

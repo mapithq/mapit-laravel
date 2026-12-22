@@ -37,7 +37,7 @@ const META_TEXT = {
   casts: 'Casts', interface: 'Interface', slug: 'Slug', model: 'Model', path: 'Path', features: 'Features', tasks: 'Tasks',
   authorize: 'Authorize', guarded: 'Guarded', morph_to: 'Morph relations', broadcasts: 'Broadcasts', method_guessed: 'HTTP verb guessed',
   livewire: 'Livewire component', filament: 'Filament', layout: 'Layout', sections: 'Sections', roles: 'Roles', group: 'Group',
-  plain_php: 'Plain PHP view (not scanned)',
+  plain_php: 'Plain PHP view (not scanned)', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
 };
 const plainValue = value => value === true ? 'yes' : value === false ? 'no' : text(value);
 
@@ -79,7 +79,9 @@ function el(tag, attrs, ...children) {
 }
 const $ = id => document.getElementById(id);
 const dot = type => el('span', { class: 'dot', style: 'background:' + (COLORS[type] || '#888'), title: type });
-const label = node => el('bdi', { dir: 'auto', title: node.meta.label_key ? 'Text for the key ' + node.meta.label_key : node.meta.label_expr ? 'Text built in code: ' + node.meta.label_expr : null }, node.label);
+/* A route that answers on one domain only says so: two `/login` routes on different domains must not look alike. */
+const domainChip = node => node.type === 'route' && !node.meta.unresolved && typeof node.meta.domain === 'string' && node.meta.domain ? el('span', { class: 'domain', title: 'This route answers only on ' + node.meta.domain }, node.meta.domain) : null;
+const label = node => el('bdi', { dir: 'auto', title: node.meta.label_key ? 'Text for the key ' + node.meta.label_key : node.meta.label_expr ? 'Text built in code: ' + node.meta.label_expr : null }, node.label, domainChip(node) ? ' ' : null, domainChip(node));
 const nodeLink = (id, extra) => {
   const n = nodes.get(id);
   return el('button', { type: 'button', class: 'link ' + dim(id) + (n.confidence === 'inferred' ? 'inferred ' : '') + (extra || ''), 'data-id': id, title: n.type + (n.file ? ' · ' + n.file + (n.line ? ':' + n.line : '') : ''), onclick: () => select(id) }, label(n));
@@ -369,7 +371,7 @@ function renderGraph() {
     else if (view.collapsed) $('graph-note').textContent = `${view.collapsed} shared node(s) (a layout, a component or a node with more than ${HUB} links) are shown but not opened. Select one to list its links.`;
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
-  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
+  cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (id === state.selected ? 'focus' : '') })));
   cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
   cy.style(graphStyle());
   cy.resize();
@@ -593,8 +595,9 @@ function metaSections(n) {
 function connections(title, edges, end, collapsed) {
   if (!edges.length) return [];
   const list = el('ul', {}, edges.map(e => el('li', {},
-    el('span', { class: 'edge-type', title: e.type }, `${edgeText(e)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + e.meta.via : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
-    nodeLink(e[end]), ' ', location_(e.evidence[0]))));
+    el('span', { class: 'edge-type', title: e.type }, `${edgeText(e)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + e.meta.via : ''}${e.meta.href ? ' · written as ' + e.meta.href : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
+    nodeLink(e[end]), ' ', location_(e.evidence[0]),
+    e.meta.base_route && nodes.has(e.meta.base_route) ? el('div', { class: 'edge-type' }, 'relative to ', nodeLink(e.meta.base_route)) : null)));
   return collapsed ? [el('details', {}, el('summary', {}, `${title} (${edges.length})`), list)] : section(`${title} (${edges.length})`, list);
 }
 
@@ -764,7 +767,12 @@ function unresolvedText(u) {
   if (!t) return [`${u.kind}: `, code(u.missing || u.id)];
   if (t.by === 'view') return ['View ', code(t.value), ' was not found.'];
   if (t.by === 'action') return ['No route uses ', code(t.value), '.'];
-  if (t.by === 'uri') return ['No route for ', code(`${t.method || 'GET'} ${t.value}`), '.'];
+  if (t.by === 'uri') {
+    const on = t.domain ? ' on ' + t.domain : '';
+    const where = t.relative && t.reason === 'base-tag' ? ' (relative link on a page with <base href>, which Mapit does not follow)' + on
+      : t.relative && t.base ? ` (relative to ${t.base}${on})` : t.several_bases ? ' (relative link; the links have several bases)' + on : on;
+    return ['No route for ', code(`${t.method || 'GET'} ${t.path || t.value}`), where, '.'];
+  }
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];
   return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.'];

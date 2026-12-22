@@ -382,10 +382,10 @@ runtime mode a route the static reader could not read keeps the URI the router r
 | `navigates_to` / `submits_to` edge | `variants` (a route name that reaches variants of one definition: how many; the edges stay `inferred`) |
 | `route` node | `domain_source` (`literal`, `env:<KEY>`, `config:<key>`, `expression`); `prefix_source` (same values, only when a prefix was not a literal); `domain_params` (names in a wildcard domain, `['tenant']`); `uri_unreadable: true` when a prefix could not be read (the route is not matched by URI) |
 | `navigates_to` / `submits_to` edge from a `ui_element` (and `href` from a `Route::redirect()` to a full URL) | `href` (as written, only when it differs from the target URI); `relative: true`; `base_route` (id of the route that rendered the page, used as the base); `via`: `relative`, `domain-match`, `any-domain` or `assumed-root` |
-| placeholder `route:?:` node | `domain` and `base` (the URI of the base route) when known |
+| placeholder `route:?:` node | `domain` and `base` (the URI of the base route; `/` for a relative link on a page no route renders) when known |
 | `ui_element` node of a link to a static file (ADR 0041) | `target_kind: asset`; `path` (the URL path as written, `/files/a.pdf`; also for a form or button); `file` (`public/<path>`, only when the file exists). The id is unchanged (`...:link:GET:/files/a.pdf`). |
 | `navigates_to` edge of such a link | `asset: true`. The resolver keeps the edge only when a route has the URI; otherwise it removes the edge and its `route:?:` placeholder and adds no `unresolved` entry. |
-| `metadata.unresolved[].target` | `domain`, `base` and `relative`, next to `by`, `value` and `method`; `reason` (`computed_no_route`) for a name an app wrapper built |
+| `metadata.unresolved[].target` | `domain`, `base`, `relative` and `path` (the path that was asked, when it is not `value`: a relative link resolved against its base), next to `by`, `value` and `method`; each only when every link left unresolved agrees on it; an assumed-root link has `base: /`; `several_bases: true` when the links left unresolved were asked against different bases and so asked different paths (then there is no `base` and no `path`); `reason` (`computed_no_route`) for a name an app wrapper built |
 
 A route that `withRouting(then:)`, `withRouting(using:)` or a `RouteServiceProvider` registers is a `route`
 node like any other. Its `file` and `line` are where the route is written: a route file, or `bootstrap/app.php`

@@ -66,11 +66,35 @@ final class UnresolvedReferences implements Check
             $kind === UnresolvedReference::LIVEWIRE => [Severity::Low, "No class was found for the Livewire component \"{$value}\".", 'If a package registers it, ignore this; otherwise check the name and the class namespace.'],
             ($target['by'] ?? null) === 'view' => [Severity::Medium, "View \"{$value}\" was not found: rendering it throws InvalidArgumentException.", 'Create resources/views/'.str_replace('.', '/', $value).'.blade.php (or .php), or fix the view name.'],
             ($target['by'] ?? null) === 'action' => [Severity::Medium, "No route uses {$value}.", 'Add a route for this action, or fix the action name.'],
-            ($target['by'] ?? null) === 'uri' => [Severity::Low, 'No route for '.(($target['method'] ?? 'GET').' '.$value).'.', 'If it is a static file or another app, ignore this; otherwise add the route or use route() with its name.'],
+            ($target['by'] ?? null) === 'uri' => [Severity::Low, 'No route for '.(($target['method'] ?? 'GET').' '.(is_string($target['path'] ?? null) ? $target['path'] : $value)).self::whereAsked($target).'.', 'If it is a static file or another app, ignore this; otherwise add the route or use route() with its name.'],
             BrokenLinks::isDynamic($value) => [Severity::Low, "A route name built at run time{$method} cannot be checked statically.", 'Nothing to do if the name is always valid; a literal route() name lets Mapit check it.'],
             ($target['by'] ?? null) === 'name' => [Severity::Medium, "route('{$value}'){$method} has no route with this name: it throws when this line runs.", "Define a route named '{$value}', or fix the name."],
             default => [Severity::Low, "{$kind}: {$id} could not be resolved.", 'Check the code at this line.'],
         };
+    }
+
+    /**
+     * Where the link was asked from, when the graph says so: the domain of the page and, for a relative
+     * link, the route it was resolved against.
+     *
+     * @param  array<string, mixed>  $target
+     */
+    private static function whereAsked(array $target): string
+    {
+        $domain = is_string($target['domain'] ?? null) ? $target['domain'] : null;
+        $base = is_string($target['base'] ?? null) ? $target['base'] : null;
+        // A base is said only when every link agrees on it: with several bases there is none to name.
+        if (($target['relative'] ?? false) === true && $base !== null) {
+            return " (relative to {$base}".($domain !== null ? " on {$domain}" : '').')';
+        }
+        if (($target['relative'] ?? false) === true && ($target['reason'] ?? null) === 'base-tag') {
+            return ' (relative link on a page with <base href>, which Mapit does not follow)'.($domain !== null ? " on {$domain}" : '');
+        }
+        if (($target['several_bases'] ?? false) === true) {
+            return ' (relative link; the links have several bases)'.($domain !== null ? " on {$domain}" : '');
+        }
+
+        return $domain !== null ? " on {$domain}" : '';
     }
 
     /** @return array{string|null, int|null} from `file:line` */
