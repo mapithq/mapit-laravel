@@ -79,11 +79,20 @@ it('misses no expected edge or node', function () {
     }
 });
 
-it('marks as inferred exactly the links EXPECTED.md marks inferred', function () {
-    $inferred = array_filter(multiDomainLinks(), fn (array $l): bool => $l['confidence'] === Confidence::Inferred->value);
+it('gives every link the confidence EXPECTED.md states', function () {
+    $expected = [];
+    foreach (ExpectedGraph::fromFile(E2E_MULTI_DOMAIN.'/EXPECTED.md')->rows('navigates_to') as $row) {
+        $expected["{$row[0]} -> {$row[1]}"] = $row[2];
+    }
+    $actual = [];
+    foreach (multiDomainLinks() as $link) {
+        $actual["{$link['from']} -> {$link['to']}"] = $link['confidence'];
+    }
+    ksort($expected);
+    ksort($actual);
 
-    expect(count($inferred))->toBe(13)
-        ->and(count(multiDomainLinks()))->toBe(16);
+    expect($actual)->toBe($expected)
+        ->and(count(array_filter($actual, fn (string $c): bool => $c === Confidence::Inferred->value)))->toBe(13);
 });
 
 it('honours the "must not be emitted" list of EXPECTED.md', function () {
@@ -99,14 +108,18 @@ it('honours the "must not be emitted" list of EXPECTED.md', function () {
     // 3, 8: `/login` on the admin page and on `v2.products` never reaches a route of another domain, and never `certain` from admin.
     expect($certainTo('ui_element:admin.login:link:GET:/login'))->toBe([])
         ->and(multiDomainTargets('ui_element:admin.login:link:GET:/login'))->not->toContain('route:GET:env(REPORTS_DOMAIN)/login')
+        ->and(array_filter(multiDomainTargets('ui_element:admin.login:link:GET:/login'), fn (string $to): bool => str_contains($to, 'shop.example.test')))->toBe([])
         ->and(multiDomainTargets('ui_element:v2.products:link:GET:/login'))->toBe(['route:GET:/login']);
     // 4: the layout's relative `faq` is never `certain`.
     expect($certainTo('ui_element:layouts.app:link:GET:/faq'))->toBe([]);
     // 5, 9: the page no route renders never reaches the tenant route `certain`, nor any real route for `login`.
     expect($certainTo('ui_element:orphan:link:GET:/dashboard'))->toBe([])
         ->and(multiDomainTargets('ui_element:orphan:link:GET:/login'))->toBe(['route:?:/login']);
-    // 7: a host that is no route's domain gives no element (the fixture has none; checked on the ids).
-    expect(array_filter($ids, fn (string $id): bool => str_contains($id, 'other.test')))->toBe([]);
+    // 7: `https://other.test/login` (v2/products.blade.php:11) is another site: no element, no edge, no `href` that names it.
+    expect(array_filter(multiDomainGraph()->nodes(), fn ($n): bool => str_contains(json_encode($n->meta), 'other.test') || ($n->label ?? '') === 'Partner'))->toBe([]);
+    foreach (multiDomainGraph()->edges() as $edge) {
+        expect(json_encode($edge->meta))->not->toContain('other.test');
+    }
     // 10: no bare-URI route for an unreadable prefix, and no link reaches one.
     expect($ids)->not->toContain('route:GET:/offers', 'route:GET:/settings');
     foreach ($links as $link) {

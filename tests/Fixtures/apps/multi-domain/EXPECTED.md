@@ -231,4 +231,4 @@ Why each row is what it is:
 
 ## What a scan still gets wrong
 
-Nothing in this fixture. The limits that remain are in [known issues](../../../../docs/known-issues.md), R1 to R20.
+Nothing in this fixture. The limits that remain are in [known issues](../../../../docs/known-issues.md), the [Routes section](../../../../docs/known-issues.md#routes).
