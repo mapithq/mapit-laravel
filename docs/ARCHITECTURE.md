@@ -288,7 +288,7 @@ result in `metadata.problems`, so the viewer and `mapit:doctor` show the same li
 |---|---|
 | `Doctor\Doctor` | Runs every check, sorts the problems (severity, code, file, line). Never changes the graph. |
 | `Doctor\GraphIndex` | The graph with edges indexed in and out, `metadata.unresolved` and the `ProjectFiles`. |
-| `Doctor\Checks\*` | One class per problem `code`: `BrokenLinks` (high), `MissingCsrf`, `MissingAuth`, `ModelsWithoutMigrations`, `UnresolvedReferences` (medium or low), `OrphanedRoutes`, `UnroutedActions`, `TablesWithoutModels` (low). `UnroutedActions` reads `app/Http/Controllers` itself, since the graph holds routed actions only. |
+| `Doctor\Checks\*` | One class per problem `code`: `BrokenLinks` (high), `MissingCsrf`, `MissingAuth`, `ModelsWithoutMigrations`, `UnresolvedReferences` (medium or low), `OrphanedRoutes`, `UnroutedActions`, `TablesWithoutModels` (low), `ConditionalRouteFiles` (medium, runtime mode only: re-reads the files with `StaticRouteReader` and compares the conditions that load each route file with the routes the router registered; needs `GraphIndex::scanMode`). `UnroutedActions` reads `app/Http/Controllers` itself, since the graph holds routed actions only. |
 | `Commands\DoctorCommand` | Scans, prints each problem with its place and fix, writes nothing. Exit 1 when any problem is high, 2 for a bad `--severity`. |
 
 `tests/EndToEnd/ShopAccuracyTest.php` scores a whole scan of `shop` against `EXPECTED.md`
@@ -314,8 +314,8 @@ from the rules `HtmlWriter` embeds ([ADR 0033](decisions/0033-impact.md)).
 `viewer.js` has one trace engine, following [graph-schema.md](graph-schema.md)
 section 9, used by both the tree and the Trace button. The centre graph shows the
 neighborhood of the selection (depth 1–4), or the traced chain. Middleware is a
-badge on what it protects unless a middleware node is selected. Script buttons (`meta.handler: script`)
-are left out until the **Script buttons** box is ticked; they are dropped, not skipped over like a hidden
+badge on what it protects unless a middleware node is selected. Script elements (`meta.handler: script`) with no
+`navigates_to` or `submits_to` edge are left out until the **Script buttons** box is ticked; they are dropped, not skipped over like a hidden
 node type, so their guards do not move onto the page (the impact list keeps them). An `includes` edge with
 `meta.directive: livewire` reads "embeds" and badges its view `‹Livewire›`. An Inertia page carries a `‹Vue 3›` / `‹React›` / `‹Svelte›` badge (plus `layout` or `component` for the nodes ADR 0027 adds). Above 40 direct
 neighbors the selection is listed (by node type and route prefix) instead of drawn,

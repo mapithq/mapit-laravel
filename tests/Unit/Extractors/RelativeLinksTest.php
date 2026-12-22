@@ -390,7 +390,7 @@ it('prints the one path when every base asks for the same', function () {
         ->and(noRouteMessages($scan))->toBe(['No route for GET /pricing.']);
 });
 
-it('does not say a relative link is missing when its route exists under the page base', function () {
+it('says which path a relative link asked when only another route exists', function () {
     $scan = relativeApp($this, "Route::view('/admin/users', 'users');\nRoute::view('/reports', 'reports');", [
         'resources/views/users.blade.php' => '<a href="reports">x</a>',
         'resources/views/reports.blade.php' => '<p>r</p>',

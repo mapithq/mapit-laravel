@@ -41,7 +41,7 @@ final class RuntimeRouteReader
     {
         $byId = [];
         foreach ($static as $definition) {
-            $byId[$definition->id()] ??= $definition;
+            $byId[$definition->id()][] = $definition;
         }
 
         $groups = array_keys($this->router->getMiddlewareGroups());
@@ -67,7 +67,7 @@ final class RuntimeRouteReader
      *
      * @param  list<Route>  $routes
      * @param  list<RouteAction>  $actions
-     * @param  array<string, RouteDefinition>  $byId
+     * @param  array<string, list<RouteDefinition>>  $byId
      * @param  list<RouteDefinition>  $static
      * @return array<int, array{match: ?RouteDefinition, exact: bool}>
      */
@@ -81,7 +81,10 @@ final class RuntimeRouteReader
             $name = $route->getName();
             $probe = new RouteDefinition($methods, $uri, $route->getDomain(), $name, RouteAction::unresolved(), [], null, null, '');
 
-            $hit = $byId[$probe->id()] ?? null;
+            // Two files may define the same id (`/` in the `if` file and in the `else` file): the booted route is the
+            // one whose action is the same, else the first.
+            $hits = $byId[$probe->id()] ?? [];
+            $hit = $hits === [] ? null : ($this->withSameAction($hits, $actions[$i]) ?? $hits[0]);
             // The same id with two different names is two routes (a plain `/login` and another one the
             // static reader could not tell apart): do not give one the file and line of the other.
             if ($hit !== null && $hit->name !== null && $name !== null && $hit->name !== $name) {
@@ -108,6 +111,18 @@ final class RuntimeRouteReader
         }
 
         return $result;
+    }
+
+    /** @param  list<RouteDefinition>  $candidates */
+    private function withSameAction(array $candidates, RouteAction $booted): ?RouteDefinition
+    {
+        foreach ($candidates as $candidate) {
+            if ($this->sameAction($candidate->action, $booted)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**

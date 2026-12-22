@@ -463,7 +463,7 @@ final class StaticRouteReader
                 }
                 $rest = array_slice($items[$indexes[0]][1], 0, -1);
                 $first = $indexes[0];
-                $items[$first] = [$items[$first][0]->withCondition(...$this->conditionMeta($rest)), $rest];
+                $items[$first] = [$items[$first][0]->withCondition(...$this->conditionMeta($rest), conditions: $rest), $rest];
                 foreach (array_slice($indexes, 1) as $i) {
                     unset($items[$i]);
                 }
@@ -1377,7 +1377,7 @@ final class StaticRouteReader
             domainSource: $ctx['domain'] === null ? null : $ctx['domainSource'],
             prefixSource: $ctx['prefixSource'],
             uriUnreadable: $ctx['prefixSource'] !== null,
-            condition: $condition, branch: $branch, conditionSite: $site, conditionKind: $kind, definedAt: $this->terminalPos,
+            condition: $condition, branch: $branch, conditionSite: $site, conditionKind: $kind, definedAt: $this->terminalPos, conditions: $ctx['conds'],
         );
         $this->condsOf[$definition] = $ctx['conds'];
 

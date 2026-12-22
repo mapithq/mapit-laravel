@@ -121,7 +121,7 @@ final class Scanner
         (new ExternalUsage)->apply($labelled, $files);
         sort($ran, SORT_STRING);
         $unresolved = array_map(static fn (UnresolvedReference $u): array => $u->toArray(), $resolved->unresolved);
-        $problems = (new Doctor)->diagnose($labelled, $unresolved, $files);
+        $problems = (new Doctor)->diagnose($labelled, $unresolved, $files, $mode['scan_mode'] ?? null);
 
         return new ScanResult($labelled, [
             'app_name' => $appName !== null && $appName !== '' ? $appName : basename($files->root()),

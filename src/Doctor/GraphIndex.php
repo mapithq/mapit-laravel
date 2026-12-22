@@ -29,6 +29,8 @@ final class GraphIndex
         public readonly Graph $graph,
         public readonly array $unresolved = [],
         public readonly ?ProjectFiles $files = null,
+        /** `runtime` when the routes came from the booted router, `static` when they were read from files; null when not known. */
+        public readonly ?string $scanMode = null,
     ) {
         foreach ($graph->edges() as $edge) {
             $this->out[Node::canonicalId($edge->from)][] = $edge;
