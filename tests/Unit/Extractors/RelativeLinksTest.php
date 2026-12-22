@@ -340,3 +340,52 @@ it('takes `<base href>` of the Inertia root view from anchors only', function (s
     'only the head directive' => ['<head><base href="/app/">@inertiaHead</head>', [], false],
     'a base in another document' => ['<body>@inertia</body>', ['resources/views/mail.blade.php' => '<base href="/app/">'], false],
 ]);
+
+/** @return list<string> the doctor's "No route for" messages of a scan */
+function noRouteMessages(ScanResult $scan): array
+{
+    return array_values(array_map(static fn (array $p): string => $p['message'], array_filter($scan->metadata['problems'], static fn (array $p): bool => $p['code'] === 'unresolved')));
+}
+
+it('says a document with a base tag is why a relative link is unresolved', function () {
+    $scan = relativeApp($this, "Route::view('/shop/home', 'home');", [
+        'resources/views/home.blade.php' => "<base href=\"/app/\">\n<a href=\"faq\">x</a>",
+    ]);
+
+    expect(noRouteMessages($scan))->toBe(['No route for GET /faq (relative link on a page with <base href>, which Mapit does not follow).']);
+});
+
+it('keeps the plain message for a page whose only route has an unreadable prefix', function () {
+    $scan = relativeApp($this, "Route::prefix(app_locale())->group(function () {\n    Route::view('/shop/home', 'home');\n});", [
+        'resources/views/home.blade.php' => '<a href="faq">x</a>',
+    ]);
+    $target = array_column($scan->metadata['unresolved'], 'target', 'id')['route:?:/faq'];
+
+    expect($target)->not->toHaveKey('several_bases')
+        ->and(noRouteMessages($scan))->toBe(['No route for GET /faq.']);
+});
+
+it('says the links have several bases when they ask for different paths', function () {
+    $scan = relativeApp($this, "Route::view('/one/x', 'a');\nRoute::view('/two/x', 'b');", [
+        'resources/views/a.blade.php' => "@include('nav')",
+        'resources/views/b.blade.php' => "@include('nav')",
+        'resources/views/nav.blade.php' => '<a href="pricing">x</a>',
+    ]);
+    $target = array_column($scan->metadata['unresolved'], 'target', 'id')['route:?:/pricing'];
+
+    expect($target['several_bases'])->toBeTrue()
+        ->and($target)->not->toHaveKey('base')
+        ->and(noRouteMessages($scan))->toBe(['No route for GET /pricing (relative link; the links have several bases).']);
+});
+
+it('prints the one path when every base asks for the same', function () {
+    $scan = relativeApp($this, "Route::view('/one/x', 'a');\nRoute::view('/two/x', 'b');", [
+        'resources/views/a.blade.php' => "@include('nav')",
+        'resources/views/b.blade.php' => "@include('nav')",
+        'resources/views/nav.blade.php' => '<a href="../pricing">x</a>',
+    ]);
+    $target = array_values(array_column($scan->metadata['unresolved'], 'target', 'id'))[0];
+
+    expect($target)->not->toHaveKey('several_bases')
+        ->and(noRouteMessages($scan))->toBe(['No route for GET /pricing.']);
+});

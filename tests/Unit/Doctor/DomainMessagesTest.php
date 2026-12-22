@@ -67,7 +67,9 @@ it('prints the path that was asked, not the one written', function () {
         ->toBe('No route for GET /{locale}/v2/pricing (relative to /{locale}/v2/products on shop.example.test).');
 });
 
-it('names no base when the links disagree on it, and says the path is as written', function () {
-    expect(unresolvedMessage(['relative' => true]))->toBe('No route for GET /x (relative link, as written; the page has several bases).')
-        ->and(unresolvedMessage(['relative' => true, 'domain' => 'shop.example.test']))->toBe('No route for GET /x (relative link, as written; the page has several bases) on shop.example.test.');
+it('says the links have several bases only when the graph says so', function () {
+    expect(unresolvedMessage(['relative' => true]))->toBe('No route for GET /x.')
+        ->and(unresolvedMessage(['relative' => true, 'several_bases' => true]))->toBe('No route for GET /x (relative link; the links have several bases).')
+        ->and(unresolvedMessage(['relative' => true, 'several_bases' => true, 'domain' => 'shop.example.test']))->toBe('No route for GET /x (relative link; the links have several bases) on shop.example.test.')
+        ->and(unresolvedMessage(['relative' => true, 'reason' => 'base-tag']))->toBe('No route for GET /x (relative link on a page with <base href>, which Mapit does not follow).');
 });

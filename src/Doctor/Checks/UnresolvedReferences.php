@@ -87,9 +87,11 @@ final class UnresolvedReferences implements Check
         if (($target['relative'] ?? false) === true && $base !== null) {
             return " (relative to {$base}".($domain !== null ? " on {$domain}" : '').')';
         }
-        // No `path` and no base: the page has several bases, so the path that was asked is not one path.
-        if (($target['relative'] ?? false) === true && ! is_string($target['path'] ?? null)) {
-            return ' (relative link, as written; the page has several bases)'.($domain !== null ? " on {$domain}" : '');
+        if (($target['relative'] ?? false) === true && ($target['reason'] ?? null) === 'base-tag') {
+            return ' (relative link on a page with <base href>, which Mapit does not follow)'.($domain !== null ? " on {$domain}" : '');
+        }
+        if (($target['several_bases'] ?? false) === true) {
+            return ' (relative link; the links have several bases)'.($domain !== null ? " on {$domain}" : '');
         }
 
         return $domain !== null ? " on {$domain}" : '';

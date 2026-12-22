@@ -344,7 +344,10 @@ final class Resolver
         if ($target !== null) {
             // The path that was asked, when it is not the one written: a relative link, or a page under a prefix.
             $path = $only($paths);
-            $target += $where + array_filter(['relative' => $missed !== [] && $relative, 'path' => $path !== $target['value'] ? $path : null]);
+            // Said as a fact, not guessed from a missing base: several bases, or one base that is not known.
+            $real = static fn (array $seen): int => count(array_filter(array_keys($seen), static fn (string|int $key): bool => (string) $key !== ''));
+            $several = $real($bases) > 1 && $real($paths) > 1;
+            $target += $where + array_filter(['relative' => $missed !== [] && $relative, 'path' => $path !== $target['value'] ? $path : null, 'several_bases' => $several]);
         }
         $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $evidence, null, $target);
     }
