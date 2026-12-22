@@ -768,7 +768,7 @@ function unresolvedText(u) {
   if (t.by === 'view') return ['View ', code(t.value), ' was not found.'];
   if (t.by === 'action') return ['No route uses ', code(t.value), '.'];
   if (t.by === 'uri') {
-    const where = t.relative && t.base ? ` (relative to ${t.base}${t.domain ? ' on ' + t.domain : ''})` : t.domain ? ' on ' + t.domain : '';
+    const where = t.relative && t.base ? ` (relative to ${t.base}${t.domain ? ' on ' + t.domain : ''})` : t.relative && !t.path ? ' (relative link, as written; the page has several bases)' + (t.domain ? ' on ' + t.domain : '') : t.domain ? ' on ' + t.domain : '';
     return ['No route for ', code(`${t.method || 'GET'} ${t.path || t.value}`), where, '.'];
   }
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];

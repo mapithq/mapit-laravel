@@ -84,7 +84,7 @@ Two more nodes are unresolved placeholders (`route:?:/pricing`, `route:?:/login`
 | id | meta | defined at |
 |---|---|---|
 | `route:?:/pricing` | `domain` shop.example.test, `base` /{locale}/v2/products, no route exists at /{locale}/v2/pricing | — |
-| `route:?:/login` | no `domain`, no `base`: three routes match, none can be chosen | — |
+| `route:?:/login` | no `domain`, `base` /: the page has no route, so the link is resolved against `/`; three routes match, none can be chosen | — |
 
 ### `page`
 

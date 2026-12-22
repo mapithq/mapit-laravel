@@ -164,7 +164,7 @@ reader (`StaticRouteReader`) starts from more places than `web:` and `api:`:
 
 **A name that matches one definition read several times.** A route written once can exist as two or three nodes
 (the two chains of a variable, a file loaded under two groups), so a link by its name matched several routes and
-stayed unresolved. When every route a name matches is one definition (same file, line and name, differing only in
+stayed unresolved. When every route a name matches is one definition (same file, line, registering call and name, differing only in
 domain or prefix), the link gets an `inferred` edge to each, up to three (plan decisions 3 and 4); more than
 three, or routes that are different definitions, stay unresolved. Links by URI are not split.
 
@@ -188,6 +188,39 @@ version agrees: the href starts with `./` and has no `..`, or every base sits at
 A relative pattern (`` `orders/${id}` ``) is resolved against each base, then matched as other patterns are: one
 `inferred` edge only when exactly one route fits, with `meta.relative` and `meta.base_route`. A pattern that starts
 with a hole is skipped, because the hole may be a whole URL. A page with a `<base href>` gives no edge.
+
+## Amendment: routes read under a condition (2026-12-22)
+
+Mapit still reads every branch of an `if`, `elseif`, `else`, ternary or loop (a condition is never evaluated), so one
+route definition can give two or three route nodes. Each route read under a condition now says why:
+
+- `meta.condition`: the condition as the source writes it, on one line (`config('shop.beta')`). Nested conditions are
+  joined with ` && `, outermost first, three at most. An `else` (and the chain a variable held before an `if`
+  assigned it again) is written `! (cond)`, the `if` condition false; an `elseif` is its own condition. A loop gives `foreach (<expr> as ...)` or `while (<expr>)`.
+- `meta.branch`: the branch of the last condition joined: `if`, `elseif`, `else`, `loop`, or `after-if` for the chain a
+  group variable held before an `if` assigned it again.
+- `meta.condition_site`: `{file, line}` of the outermost `if`. When the condition decides whether a route file loads
+  (`if (...) { $this->mapPanelRoutes(); }`, an `if` in the `then:` closure of `withRouting()`), it is that `if`, not
+  the route call inside the file.
+- `meta.condition_kind`, decided by the syntax of the condition and never by a value: `request_host` (`$_SERVER`,
+  `request()`, `Request::`, `$request->`, `url()->`, `app('request')`), `console` (`runningInConsole()`,
+  `runningUnitTests()`, `PHP_SAPI`, `php_sapi_name()`), `env_config` (`env()`, `config()`, `app()->environment()`,
+  `isLocal()`, `isProduction()`) or `other`. A mixed condition takes the first kind in that order. A helper function of
+  the app (declared in a file `composer.json` autoloads) is followed one level when its body is a single `return`; a
+  longer body is `other`.
+- `meta.variants` and `meta.variant_of`: routes that are one definition (the same file, line, registering call and name; the call is told apart by its position in the file, so two routes written on one line are not variants and `/` under two prefixes is) read more
+  than once get the count and the id of the one read first. An edge that a route name splits over such routes gets
+  `meta.variants` too; it stays `inferred`.
+
+A route read in the plain context has none of these. A route read both plain and under a condition is plain, because
+it runs whatever the condition says; so is one read under every arm of one `if` chain: the `if`, each `elseif` and the `else` (a chain with an
+arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
+sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
+
+A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
+existing rule that `env()`, environment and request checks are not decided stands. A runtime scan from the command
+line has no request host, so a file guarded by a `request_host` condition is missing from it; the doctor will say so
+in a later change (`route_file_not_loaded_at_runtime`).
 
 ## Consequences
 

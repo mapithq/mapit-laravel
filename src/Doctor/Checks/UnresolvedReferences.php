@@ -87,6 +87,10 @@ final class UnresolvedReferences implements Check
         if (($target['relative'] ?? false) === true && $base !== null) {
             return " (relative to {$base}".($domain !== null ? " on {$domain}" : '').')';
         }
+        // No `path` and no base: the page has several bases, so the path that was asked is not one path.
+        if (($target['relative'] ?? false) === true && ! is_string($target['path'] ?? null)) {
+            return ' (relative link, as written; the page has several bases)'.($domain !== null ? " on {$domain}" : '');
+        }
 
         return $domain !== null ? " on {$domain}" : '';
     }

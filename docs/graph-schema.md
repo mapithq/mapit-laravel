@@ -377,9 +377,12 @@ runtime mode a route the static reader could not read keeps the URI the router r
 | Where | Meta |
 |---|---|
 | `route` node | `read_with_host` (the `--host` whose run alone loaded the route, ADR 0042) |
+| `route` node | `condition` (the `if`, `elseif`, ternary or loop condition the route was read under, as written; an `else`, and the chain a variable held before an `if` assigned it again, is `! (cond)`; nested ones joined with ` && `, three at most); `branch` (`if`, `elseif`, `else`, `loop`, `after-if`, `after-loop`); `condition_site` (`{file, line}` of the outermost `if`; for a route file that loads under a condition, that `if`); `condition_kind` (`request_host`, `console`, `env_config`, `other`, by syntax only). Absent on a route read in the plain context. Mapit records a condition and never evaluates it (ADR 0034, amendment) |
+| `route` node | `variants` (how many routes are one definition: the same file, line, registering call and name), `variant_of` (the id of the one read first); only when there are two or more |
+| `navigates_to` / `submits_to` edge | `variants` (a route name that reaches variants of one definition: how many; the edges stay `inferred`) |
 | `route` node | `domain_source` (`literal`, `env:<KEY>`, `config:<key>`, `expression`); `prefix_source` (same values, only when a prefix was not a literal); `domain_params` (names in a wildcard domain, `['tenant']`); `uri_unreadable: true` when a prefix could not be read (the route is not matched by URI) |
 | `navigates_to` / `submits_to` edge from a `ui_element` (and `href` from a `Route::redirect()` to a full URL) | `href` (as written, only when it differs from the target URI); `relative: true`; `base_route` (id of the route that rendered the page, used as the base); `via`: `relative`, `domain-match`, `any-domain` or `assumed-root` |
-| placeholder `route:?:` node | `domain` and `base` (the URI of the base route) when known |
+| placeholder `route:?:` node | `domain` and `base` (the URI of the base route; `/` for a relative link on a page no route renders) when known |
 | `ui_element` node of a link to a static file (ADR 0041) | `target_kind: asset`; `path` (the URL path as written, `/files/a.pdf`; also for a form or button); `file` (`public/<path>`, only when the file exists). The id is unchanged (`...:link:GET:/files/a.pdf`). |
 | `navigates_to` edge of such a link | `asset: true`. The resolver keeps the edge only when a route has the URI; otherwise it removes the edge and its `route:?:` placeholder and adds no `unresolved` entry. |
 | `metadata.unresolved[].target` | `domain`, `base`, `relative` and `path` (the path that was asked, when it is not `value`: a relative link resolved against its base), next to `by`, `value` and `method`; each only when every link left unresolved agrees on it; an assumed-root link has `base: /`; `reason` (`computed_no_route`) for a name an app wrapper built |
@@ -391,7 +394,7 @@ applies has the `->middleware(...)` call as evidence and is `certain`; only the 
 the `routes/web.php` and `routes/api.php` convention are `inferred` (ADR 0034). No key is added.
 
 One route can be read twice with different ids (a group held in a variable that a condition assigns again). A
-link by route name that matches up to three such nodes of one definition (same file, line and name) has one
+link by route name that matches up to three such nodes of one definition (same file, line, registering call and name) has one
 `navigates_to` edge to each, `inferred`, with `meta.resolved_by: name`.
 
 A relative link does not change the `ui_element` id or the placeholder id: `href="contact-us"` keeps

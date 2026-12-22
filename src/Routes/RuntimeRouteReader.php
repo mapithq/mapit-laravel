@@ -173,6 +173,10 @@ final class RuntimeRouteReader
             $match?->file, $match?->line, $snippet,
             $vendor !== null, $vendor['package'] ?? null,
             $match?->domainSource, $match?->prefixSource, $match?->uriUnreadable ?? false,
+            // The condition a route was read under is the static reader's; only a match by id says it is this route.
+            condition: $exact ? $match?->condition : null, branch: $exact ? $match?->branch : null,
+            conditionSite: $exact ? $match?->conditionSite : null, conditionKind: $exact ? $match?->conditionKind : null,
+            definedAt: $match?->definedAt,
         );
     }
 

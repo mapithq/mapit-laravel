@@ -21,6 +21,7 @@ use Mapit\Routes\HostRoutes;
 use Mapit\Routes\MiddlewareUse;
 use Mapit\Routes\RouteDefinition;
 use Mapit\Routes\RouteSource;
+use Mapit\Routes\RouteVariants;
 use Mapit\Routes\RuntimeRouteReader;
 use Mapit\Support\ProjectFiles;
 use Throwable;
@@ -72,8 +73,9 @@ final class RouteExtractor implements Extractor
         $rules = new AccessRules($registry, $locator);
         $kinds = new ClassKinds($locator, $files);
         $redirects = [];
+        $variants = RouteVariants::mark($definitions);
         foreach ($definitions as $definition) {
-            $evidence = $this->add($definition, $locator, $registry, $rules, $kinds, $files, $graph);
+            $evidence = $this->add($definition, $locator, $registry, $rules, $kinds, $files, $graph, $variants[$definition->id()] ?? []);
             if ($evidence === null) {
                 continue;
             }
@@ -91,7 +93,7 @@ final class RouteExtractor implements Extractor
     }
 
     /** @return Evidence|null the route's evidence, or null when the route had nothing to cite and was skipped */
-    private function add(RouteDefinition $route, ClassLocator $locator, MiddlewareRegistry $registry, AccessRules $rules, ClassKinds $kinds, ProjectFiles $files, Graph $graph): ?Evidence
+    private function add(RouteDefinition $route, ClassLocator $locator, MiddlewareRegistry $registry, AccessRules $rules, ClassKinds $kinds, ProjectFiles $files, Graph $graph, array $variants = []): ?Evidence
     {
         $evidence = $this->evidence($route->file, $route->line, $route->snippet);
         $routeEvidence = $evidence ?? $this->actionEvidence($route);
@@ -127,6 +129,12 @@ final class RouteExtractor implements Extractor
             'vendor' => $route->vendor ? true : null,
             'package' => $route->package,
             'read_with_host' => $route->readWithHost,
+            'condition' => $route->condition,
+            'branch' => $route->branch,
+            'condition_site' => $route->conditionSite,
+            'condition_kind' => $route->conditionKind,
+            'variants' => $variants['variants'] ?? null,
+            'variant_of' => $variants['variant_of'] ?? null,
             'roles' => $this->values($certain, 'roles', 'role'),
             'abilities' => $this->values($certain, 'abilities', 'permission', 'can'),
         ], static fn ($v): bool => $v !== null && $v !== []);

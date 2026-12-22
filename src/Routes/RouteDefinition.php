@@ -36,6 +36,16 @@ final readonly class RouteDefinition
         public bool $uriUnreadable = false,
         /** The `--host` whose run alone loaded this route (ADR 0042). */
         public ?string $readWithHost = null,
+        /** The condition the route was read under, as the source prints it (`config('shop.beta')`); several are joined with ` && `. */
+        public ?string $condition = null,
+        /** `if`, `elseif`, `else`, `after-if` or `loop`: which branch of the condition read the route. */
+        public ?string $branch = null,
+        /** The file and line of the `if` that guards the route (or the file that holds it). */
+        public ?array $conditionSite = null,
+        /** `request_host`, `console`, `env_config` or `other` (`Support\ConditionKind`). */
+        public ?string $conditionKind = null,
+        /** Where the call that registers the route starts in its file (a byte offset); tells routes written on one line apart. */
+        public ?int $definedAt = null,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);
@@ -105,7 +115,18 @@ final readonly class RouteDefinition
             $file, $line, $snippet ?? $this->snippet,
             $this->vendor, $this->package,
             $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $this->readWithHost,
+            $this->readWithHost, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt,
+        );
+    }
+
+    /** The same route with the condition meta set (all null: read plain). */
+    public function withCondition(?string $condition, ?string $branch, ?array $conditionSite, ?string $conditionKind): self
+    {
+        return new self(
+            $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
+            $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
+            $this->domainSource, $this->prefixSource, $this->uriUnreadable,
+            $this->readWithHost, $condition, $branch, $conditionSite, $conditionKind, $this->definedAt,
         );
     }
 
@@ -116,7 +137,7 @@ final readonly class RouteDefinition
             $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
             $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
             $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $host,
+            $host, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt,
         );
     }
 }
