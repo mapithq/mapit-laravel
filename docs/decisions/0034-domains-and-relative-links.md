@@ -164,7 +164,7 @@ reader (`StaticRouteReader`) starts from more places than `web:` and `api:`:
 
 **A name that matches one definition read several times.** A route written once can exist as two or three nodes
 (the two chains of a variable, a file loaded under two groups), so a link by its name matched several routes and
-stayed unresolved. When every route a name matches is one definition (same file, line and name, differing only in
+stayed unresolved. When every route a name matches is one definition (same file, line, registering call and name, differing only in
 domain or prefix), the link gets an `inferred` edge to each, up to three (plan decisions 3 and 4); more than
 three, or routes that are different definitions, stay unresolved. Links by URI are not split.
 
@@ -208,13 +208,13 @@ route definition can give two or three route nodes. Each route read under a cond
   `isLocal()`, `isProduction()`) or `other`. A mixed condition takes the first kind in that order. A helper function of
   the app (declared in a file `composer.json` autoloads) is followed one level when its body is a single `return`; a
   longer body is `other`.
-- `meta.variants` and `meta.variant_of`: routes that are one definition (the same file, line and name) read more
+- `meta.variants` and `meta.variant_of`: routes that are one definition (the same file, line, registering call and name; the call is told apart by its position in the file, so two routes written on one line are not variants and `/` under two prefixes is) read more
   than once get the count and the id of the one read first. An edge that a route name splits over such routes gets
   `meta.variants` too; it stays `inferred`.
 
 A route read in the plain context has none of these. A route read both plain and under a condition is plain, because
-it runs whatever the condition says; so is one read under both the `if` and the `else` of one condition (an `if` with
-an `elseif` is not, a third branch may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
+it runs whatever the condition says; so is one read under every arm of one `if` chain: the `if`, each `elseif` and the `else` (a chain with an
+arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the

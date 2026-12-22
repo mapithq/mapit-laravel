@@ -5,7 +5,7 @@ namespace Mapit\Routes;
 use Mapit\Graph\Node;
 
 /**
- * Routes that are one definition read more than once: the same file, line and name. They differ only in the
+ * Routes that are one definition read more than once: the same file, line, registering call and name. They differ only in the
  * domain or prefix a condition or a variable gave their group (ADR 0034, amendment). One rule, shared by
  * the route extractor (which marks them) and the resolver (which splits a name over them).
  */
@@ -24,10 +24,9 @@ final class RouteVariants
             if ($route->file === null || $route->line === null) {
                 continue;
             }
-            // Routes written on one line (`Route::get('/a', ...); Route::get('/b', ...);`) are not variants: the
-            // method and the last URI segment tell them apart, which a group prefix or a domain does not change.
-            $tail = substr($route->uri, (int) strrpos($route->uri, '/'));
-            $groups[implode("\0", [$route->file, $route->line, $route->name ?? '', implode('|', $route->methods), $tail])][$route->id()] = true;
+            // The call that registers the route tells two routes written on one line apart; a group prefix or a
+            // domain does not change it.
+            $groups[implode("\0", [$route->file, $route->line, $route->definedAt ?? '', $route->name ?? ''])][$route->id()] = true;
         }
 
         $marks = [];
@@ -44,13 +43,17 @@ final class RouteVariants
         return $marks;
     }
 
-    /** @param  list<Node>  $nodes route nodes */
+    /**
+     * Whether route nodes are one definition: `mark()` gave them the same `variant_of`.
+     *
+     * @param  list<Node>  $nodes  route nodes
+     */
     public static function oneDefinition(array $nodes): bool
     {
-        $first = $nodes[0];
+        $of = $nodes[0]->meta['variant_of'] ?? null;
+
         foreach ($nodes as $node) {
-            if ($node->file === null || $node->file !== $first->file || $node->line !== $first->line
-                || ($node->meta['name'] ?? null) !== ($first->meta['name'] ?? null)) {
+            if ($of === null || ($node->meta['variant_of'] ?? null) !== $of) {
                 return false;
             }
         }

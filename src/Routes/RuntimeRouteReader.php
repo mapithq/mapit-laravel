@@ -176,6 +176,7 @@ final class RuntimeRouteReader
             // The condition a route was read under is the static reader's; only a match by id says it is this route.
             condition: $exact ? $match?->condition : null, branch: $exact ? $match?->branch : null,
             conditionSite: $exact ? $match?->conditionSite : null, conditionKind: $exact ? $match?->conditionKind : null,
+            definedAt: $match?->definedAt,
         );
     }
 

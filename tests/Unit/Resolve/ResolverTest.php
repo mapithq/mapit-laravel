@@ -249,7 +249,7 @@ it('still links the same placeholder when the route has a readable URI', functio
 function routesOfOneDefinition(Graph $graph, int $count, string $name = 'faq'): Graph
 {
     foreach (range(1, $count) as $i) {
-        $graph->addNode(makeNode("route:GET:/p{$i}/faq", NodeType::Route, 'routes/web.php', 3, meta: ['name' => $name, 'uri' => "/p{$i}/faq", 'methods' => ['GET']]));
+        $graph->addNode(makeNode("route:GET:/p{$i}/faq", NodeType::Route, 'routes/web.php', 3, meta: ['name' => $name, 'uri' => "/p{$i}/faq", 'methods' => ['GET']] + ($count > 1 ? ['variants' => $count, 'variant_of' => 'route:GET:/p1/faq'] : [])));
     }
 
     return $graph;

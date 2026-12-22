@@ -44,6 +44,8 @@ final readonly class RouteDefinition
         public ?array $conditionSite = null,
         /** `request_host`, `console`, `env_config` or `other` (`Support\ConditionKind`). */
         public ?string $conditionKind = null,
+        /** Where the call that registers the route starts in its file (a byte offset); tells routes written on one line apart. */
+        public ?int $definedAt = null,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);
@@ -113,7 +115,7 @@ final readonly class RouteDefinition
             $file, $line, $snippet ?? $this->snippet,
             $this->vendor, $this->package,
             $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $this->readWithHost, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind,
+            $this->readWithHost, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt,
         );
     }
 
@@ -124,7 +126,7 @@ final readonly class RouteDefinition
             $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
             $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
             $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $this->readWithHost, $condition, $branch, $conditionSite, $conditionKind,
+            $this->readWithHost, $condition, $branch, $conditionSite, $conditionKind, $this->definedAt,
         );
     }
 
@@ -135,7 +137,7 @@ final readonly class RouteDefinition
             $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
             $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
             $this->domainSource, $this->prefixSource, $this->uriUnreadable,
-            $host, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind,
+            $host, $this->condition, $this->branch, $this->conditionSite, $this->conditionKind, $this->definedAt,
         );
     }
 }

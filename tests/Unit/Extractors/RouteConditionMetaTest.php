@@ -439,3 +439,92 @@ it('gives a booted route the condition of the static route it matches by id', fu
     // A route the static reader never read has no condition.
     expect($graph->node('route:GET:/elsewhere')?->meta ?? [])->not->toHaveKey('condition');
 });
+
+it('marks the nodes and the edges of one definition by the same rule, whatever its last URI segment', function () {
+    $root = sys_get_temp_dir().'/mapit-cond-'.uniqid();
+    $files = [
+        'composer.json' => '{"autoload": {"psr-4": {"App\\\\": "app/"}}}',
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                $g = Route::prefix('one');
+                if (config('x')) {
+                    $g = Route::prefix('two');
+                }
+                $g->group(base_path('routes/web.php'));
+        PHP),
+        'routes/web.php' => conditionRouteFile("Route::view('/', 'home')->name('home'); Route::view('/a', 'a'); Route::view('/b', 'b');"),
+        'resources/views/nav.blade.php' => "<a href=\"{{ route('home') }}\">Home</a>\n",
+    ];
+    foreach ($files as $path => $contents) {
+        @mkdir(dirname("{$root}/{$path}"), 0777, true);
+        file_put_contents("{$root}/{$path}", $contents);
+    }
+
+    try {
+        $graph = Scanner::staticOnly()->scan($root)->graph;
+    } finally {
+        (new Filesystem)->deleteDirectory($root);
+    }
+
+    // `/` has no last segment to tell the variants apart, and still they are two; `/a` and `/b` share a line, and are not one.
+    expect($graph->node('route:GET:/one')->meta['variants'])->toBe(2)
+        ->and($graph->node('route:GET:/two')->meta['variant_of'])->toBe($graph->node('route:GET:/one')->meta['variant_of'])
+        ->and($graph->node('route:GET:/one/a')->meta['variants'])->toBe(2)
+        ->and($graph->node('route:GET:/one/a')->meta['variant_of'])->not->toBe($graph->node('route:GET:/one/b')->meta['variant_of']);
+
+    $edges = collect($graph->edges())->where('type.value', 'navigates_to')->where('meta.resolved_by', 'name');
+    expect($edges->pluck('to')->sort()->values()->all())->toBe(['route:GET:/one', 'route:GET:/two'])
+        ->and($edges->pluck('meta.variants')->unique()->all())->toBe([2])
+        ->and($edges->pluck('confidence.value')->unique()->all())->toBe(['inferred']);
+});
+
+it('treats a file loaded under every arm of an if, elseif and else as loaded whatever the conditions say', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) {
+                    Route::prefix('all')->group(base_path('routes/shared.php'));
+                } elseif (config('b')) {
+                    Route::prefix('all')->group(base_path('routes/shared.php'));
+                } else {
+                    Route::prefix('all')->group(base_path('routes/shared.php'));
+                }
+                if (config('a')) {
+                    Route::prefix('some')->group(base_path('routes/shared.php'));
+                } elseif (config('b')) {
+                    Route::prefix('some')->group(base_path('routes/shared.php'));
+                } elseif (config('c')) {
+                    Route::prefix('some')->group(base_path('routes/shared.php'));
+                } else {
+                    Route::prefix('some')->group(base_path('routes/shared.php'));
+                }
+                if (config('a')) {
+                    Route::prefix('two')->group(base_path('routes/shared.php'));
+                } elseif (config('b')) {
+                    Route::prefix('two')->group(base_path('routes/shared.php'));
+                }
+        PHP),
+        'routes/shared.php' => conditionRouteFile("Route::view('/p', 'p');"),
+    ]);
+
+    expect($graph->node('route:GET:/all/p')->meta)->not->toHaveKey('condition')
+        // Every arm of the second chain is read too, so it is plain as well.
+        ->and($graph->node('route:GET:/some/p')->meta)->not->toHaveKey('condition')
+        // No `else`: nothing may run.
+        ->and($graph->node('route:GET:/two/p')->meta['condition'])->toBe("config('a')");
+});
+
+it('writes a chain held before a loop as after-loop, not as the negation of a loop header', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                $g = Route::prefix('plain');
+                foreach (['en'] as $locale) {
+                    $g = Route::prefix('loop');
+                }
+                $g->group(base_path('routes/web.php'));
+        PHP),
+        'routes/web.php' => conditionRouteFile("Route::view('/p', 'p');"),
+    ]);
+
+    $plain = $graph->node('route:GET:/plain/p')->meta;
+    expect($plain['branch'])->toBe('after-loop')->and($plain['condition'])->toBe("foreach (['en'] as ...)")
+        ->and($graph->node('route:GET:/loop/p')->meta['branch'])->toBe('loop');
+});
