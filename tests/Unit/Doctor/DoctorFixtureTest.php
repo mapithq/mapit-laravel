@@ -73,7 +73,10 @@ it('reports a whole controller once when none of it is routed', function () {
 it('leaves out the entry page, api routes, framework tables and pivot tables', function () {
     $nodes = array_column(doctorProblems(), 'node');
 
-    expect($nodes)->not->toContain('route:GET:/', 'route:GET:/api/status', 'table:cache', 'table:post_tag');
+    expect($nodes)->not->toContain('route:GET:/')
+        ->not->toContain('route:GET:/api/status')
+        ->not->toContain('table:cache')
+        ->not->toContain('table:post_tag');
 });
 
 it('does not report a link to a static file as a missing route', function () {

@@ -49,7 +49,8 @@ it('finds the relevant files of the shop fixture, sorted, relative to the root',
             'resources/views/products/show.blade.php',
         ])
         ->and($files->all())->toHaveCount(31)
-        ->and($files->all())->not->toContain('bootstrap/app.php', 'EXPECTED.md');
+        ->and($files->all())->not->toContain('bootstrap/app.php')
+        ->and($files->all())->not->toContain('EXPECTED.md');
 });
 
 it('never lists vendor, node_modules, storage or .git, at any depth', function () {
