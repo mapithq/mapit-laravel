@@ -197,8 +197,9 @@ route definition can give two or three route nodes. Each route read under a cond
 - `meta.condition`: the condition as the source writes it, on one line (`config('shop.beta')`). Nested conditions are
   joined with ` && `, outermost first, three at most. An `else` (and the chain a variable held before an `if`
   assigned it again) is written `! (cond)`, the `if` condition false; an `elseif` is its own condition. A loop gives `foreach (<expr> as ...)` or `while (<expr>)`.
-- `meta.branch`: the branch of the last condition joined: `if`, `elseif`, `else`, `loop`, or `after-if` for the chain a
-  group variable held before an `if` assigned it again.
+- `meta.branch`: the branch of the last condition joined: `if`, `elseif`, `else`, `loop`, `after-if` for the chain a
+  group variable held before an `if` assigned it again, or `after-loop` for one held before a loop (its text stays the
+  loop header, not a negated expression).
 - `meta.condition_site`: `{file, line}` of the outermost `if`. When the condition decides whether a route file loads
   (`if (...) { $this->mapPanelRoutes(); }`, an `if` in the `then:` closure of `withRouting()`), it is that `if`, not
   the route call inside the file.
@@ -218,9 +219,19 @@ arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
-existing rule that `env()`, environment and request checks are not decided stands. A runtime scan from the command
-line has no request host, so a file guarded by a `request_host` condition is missing from it; the doctor will say so
-in a later change (`route_file_not_loaded_at_runtime`).
+existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
+line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so
+(`route_file_not_loaded_at_runtime`, below).
+
+The doctor reports it: `route_file_not_loaded_at_runtime` (`medium`), runtime mode only. A route file whose every read is
+guarded by conditions written outside the file (the ones that decide whether it loads, not the `if`s or loops inside it),
+all of them `request_host` or `console`, and from which the runtime scan registered no route, is named with the condition
+and the `if` that guards it (file and line). The check reads the condition from the source and the registered routes
+from the graph; it never evaluates anything. A static scan reads every branch, so it reports nothing there; neither
+does a file with a read guarded by `env_config` or `other` (the command line can satisfy those too), one that
+registered at least one route, or one that is also loaded without a condition. `mapit:doctor` has no `--host`: the fix
+is `mapit:scan --host=<host>`. When two files define the same URI, a booted route takes the static definition whose
+action is the same, so the file that loaded is the one credited (route ids do not change).
 
 ## Consequences
 
