@@ -25,7 +25,15 @@ final class RuntimeRouteReader
         private readonly string $basePath,
         /** Routes the `--host` runs read, merged after the router's own (ADR 0042). */
         private readonly ?HostRoutes $hosts = null,
+        /** The static fallback (ADR 0042); on unless the caller passes `StaticFallback::off()`. */
+        private readonly StaticFallback $fallback = new StaticFallback,
     ) {}
+
+    /** @return array{files: int, routes: int} what the last `read()` added from route files the router did not register */
+    public function fallbackReport(): array
+    {
+        return $this->fallback->report();
+    }
 
     /** The verbs this Laravel registers for `Route::any()` / `Route::redirect()`. */
     public function anyVerbs(): array
@@ -57,7 +65,7 @@ final class RuntimeRouteReader
             }
         }
 
-        return $this->hosts?->merge($definitions) ?? $definitions;
+        return $this->fallback->add($static, $this->hosts?->merge($definitions) ?? $definitions);
     }
 
     /**
@@ -221,19 +229,9 @@ final class RuntimeRouteReader
         return count($found) === 1 ? array_values($found)[0] : null;
     }
 
-    /** Both resolved and the same: one controller method, one closure (file and line), or one view, page or destination. */
     private function sameAction(RouteAction $static, RouteAction $booted): bool
     {
-        if (! $static->isResolved() || ! $booted->isResolved() || $static->kind !== $booted->kind) {
-            return false;
-        }
-
-        return match ($static->kind) {
-            'closure' => $static->file === $booted->file && $static->line === $booted->line,
-            'controller', 'component' => strcasecmp((string) $static->class, (string) $booted->class) === 0
-                && strcasecmp((string) $static->method, (string) $booted->method) === 0,
-            default => $static->target === $booted->target,
-        };
+        return $static->sameAs($booted);
     }
 
     /** A domain that is not a literal fits any booted value, an empty one included. */

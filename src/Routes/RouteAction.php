@@ -110,4 +110,19 @@ final readonly class RouteAction
             default => null,
         };
     }
+
+    /** Both resolved and the same: one controller method, one closure (file and line), or one view, page or destination. */
+    public function sameAs(self $other): bool
+    {
+        if (! $this->isResolved() || ! $other->isResolved() || $this->kind !== $other->kind) {
+            return false;
+        }
+
+        return match ($this->kind) {
+            'closure' => $this->file === $other->file && $this->line === $other->line,
+            'controller', 'component' => strcasecmp((string) $this->class, (string) $other->class) === 0
+                && strcasecmp((string) $this->method, (string) $other->method) === 0,
+            default => $this->target === $other->target,
+        };
+    }
 }

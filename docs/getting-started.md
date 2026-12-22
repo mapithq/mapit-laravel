@@ -36,6 +36,7 @@ Mapit also puts a `.gitignore` in that folder so neither file gets committed.
 | `--output=path/graph.json` | Write elsewhere; `index.html` goes next to it. Mapit adds no `.gitignore` outside `storage/mapit/` |
 | `--host=panel.shop.test` | Also read the routes your app loads only for this host. Repeat for up to 5 hosts |
 | `--scheme=https` | Scheme used with `--host` (default `http`) |
+| `--no-static-fallback` | Leave out the routes of route files that the running app did not register (see below) |
 
 ### Routes that depend on the domain
 
@@ -52,6 +53,11 @@ database or something else to boot that way and it is not there, Mapit says so, 
 exits with that process's status. With `--json`, `host_runs` has one entry per host: `host`, `ok`, `new_routes`, `message` and
 `warnings`. A cached route or config file stops `--host` from working; run `php artisan route:clear` or
 `php artisan config:clear` first.
+
+A route file that the code loads but the running app did not register, such as one guarded by a request-host condition,
+is read from the code: its routes appear marked **not registered in this run**, drawn dashed, and every link to them is
+`inferred`. Mapit never replaces a route the app registered. Scan with `--host` to load the file for real, or pass
+`--no-static-fallback` to leave those routes out.
 
 ## Read the viewer
 

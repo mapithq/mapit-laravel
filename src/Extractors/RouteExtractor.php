@@ -23,6 +23,7 @@ use Mapit\Routes\RouteDefinition;
 use Mapit\Routes\RouteSource;
 use Mapit\Routes\RouteVariants;
 use Mapit\Routes\RuntimeRouteReader;
+use Mapit\Routes\StaticFallback;
 use Mapit\Support\ProjectFiles;
 use Throwable;
 
@@ -49,6 +50,12 @@ final class RouteExtractor implements Extractor
         return $this->fallbackReason;
     }
 
+    /** @return array{files: int, routes: int} routes added from files the router did not register */
+    public function fallbackReport(): array
+    {
+        return $this->runtime?->fallbackReport() ?? ['files' => 0, 'routes' => 0];
+    }
+
     public function readsRouter(): bool
     {
         return $this->runtime !== null;
@@ -56,7 +63,7 @@ final class RouteExtractor implements Extractor
 
     public static function forApplication(Application $app): self
     {
-        return new self(new RuntimeRouteReader($app->make('router'), $app->basePath(), $app->make(HostRoutes::class)));
+        return new self(new RuntimeRouteReader($app->make('router'), $app->basePath(), $app->make(HostRoutes::class), $app->make(StaticFallback::class)));
     }
 
     public function supports(Stack $stack): bool
@@ -135,6 +142,8 @@ final class RouteExtractor implements Extractor
             'condition_kind' => $route->conditionKind,
             'variants' => $variants['variants'] ?? null,
             'variant_of' => $variants['variant_of'] ?? null,
+            'not_registered_at_runtime' => $route->notRegistered ? true : null,
+            'not_registered_reason' => $route->notRegistered ? ($route->condition === null ? 'unknown' : 'condition') : null,
             'roles' => $this->values($certain, 'roles', 'role'),
             'abilities' => $this->values($certain, 'abilities', 'permission', 'can'),
         ], static fn ($v): bool => $v !== null && $v !== []);
@@ -152,7 +161,7 @@ final class RouteExtractor implements Extractor
         $graph->addNode(new Node(
             $route->id(), NodeType::Route, implode('|', $route->methods).' '.$route->uri,
             $evidence === null ? null : $route->file, $evidence === null ? null : $route->line,
-            $meta, Confidence::Certain, [$routeEvidence],
+            $meta, $route->notRegistered ? Confidence::Inferred : Confidence::Certain, [$routeEvidence],
         ));
 
         if ($action->isView()) {

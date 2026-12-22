@@ -32,6 +32,7 @@ reasoning behind the main choices is in
 | `extractors` | string[] | Extractors that ran, sorted. |
 | `scan_mode` | string | Where routes came from: `runtime` (the booted router) or `static` (`routes/*.php` only, so package routes are missing). |
 | `fallback_reason` | string | Only when `scan_mode` is `static`: why the router was not used. |
+| `route_fallback` | object | Only when a runtime scan read a route file from the code because the router did not register it (ADR 0042, amendment): `files` and `routes` added. Absent when nothing was added or with `--no-static-fallback`. |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
 | `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
@@ -376,6 +377,7 @@ runtime mode a route the static reader could not read keeps the URI the router r
 
 | Where | Meta |
 |---|---|
+| `route` node | `not_registered_at_runtime` (`true`: the route was read from the code in a runtime scan whose router did not register its file; the node and the edges that end at it are `inferred`), `not_registered_reason` (`condition`, or `unknown` when the reader found no condition; the condition meta below says which) |
 | `route` node | `read_with_host` (the `--host` whose run alone loaded the route, ADR 0042) |
 | `route` node | `condition` (the `if`, `elseif`, ternary or loop condition the route was read under, as written; an `else`, and the chain a variable held before an `if` assigned it again, is `! (cond)`; nested ones joined with ` && `, three at most); `branch` (`if`, `elseif`, `else`, `loop`, `after-if`, `after-loop`); `condition_site` (`{file, line}` of the outermost `if`; for a route file that loads under a condition, that `if`); `condition_kind` (`request_host`, `console`, `env_config`, `other`, by syntax only). Absent on a route read in the plain context. Mapit records a condition and never evaluates it (ADR 0034, amendment) |
 | `route` node | `variants` (how many routes are one definition: the same file, line, registering call and name), `variant_of` (the id of the one read first); only when there are two or more |

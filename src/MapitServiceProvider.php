@@ -9,6 +9,7 @@ use Mapit\Commands\ImpactCommand;
 use Mapit\Commands\ScanCommand;
 use Mapit\Routes\HostRoutes;
 use Mapit\Routes\HostRunner;
+use Mapit\Routes\StaticFallback;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 use Throwable;
@@ -26,6 +27,7 @@ class MapitServiceProvider extends PackageServiceProvider
     public function packageRegistered(): void
     {
         $this->app->singleton(HostRoutes::class);
+        $this->app->singleton(StaticFallback::class);
         $this->app->bind(Scanner::class, static fn (Application $app): Scanner => Scanner::forApplication($app));
         $this->reportHostRunCrash();
     }

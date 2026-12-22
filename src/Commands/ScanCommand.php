@@ -15,6 +15,7 @@ use Mapit\Routes\HostRunner;
 use Mapit\Routes\HostRunResult;
 use Mapit\Routes\RouteSource;
 use Mapit\Routes\RuntimeRouteReader;
+use Mapit\Routes\StaticFallback;
 use Mapit\Scanner;
 use Mapit\Support\BrowserOpener;
 use Mapit\Support\ProjectFiles;
@@ -30,12 +31,13 @@ class ScanCommand extends Command
         {--open : Open the viewer in the browser after scanning}
         {--host=* : Also read the routes the app loads for this host (repeat for up to 5)}
         {--scheme= : Scheme used with --host: http (default) or https}
+        {--no-static-fallback : Do not add the routes of route files the router did not register (read from the code, inferred)}
         {--internal-host-run : Used by --host; not for direct use}';
 
     /** @var string */
     protected $description = 'Statically analyze this Laravel app and build its living map';
 
-    public function handle(Scanner $scanner, JsonWriter $writer, HtmlWriter $html, BrowserOpener $opener, HostRoutes $hostRoutes, HostRunner $runner): int
+    public function handle(Scanner $scanner, JsonWriter $writer, HtmlWriter $html, BrowserOpener $opener, HostRoutes $hostRoutes, HostRunner $runner, StaticFallback $staticFallback): int
     {
         if ($this->option('internal-host-run')) {
             return $this->hostRun();
@@ -65,6 +67,7 @@ class ScanCommand extends Command
 
         $started = hrtime(true);
         $hostRoutes->clear();
+        $staticFallback->enabled = ! $this->option('no-static-fallback');
         $runs = $this->runHosts($hosts, $scheme, $runner, $hostRoutes);
         $name = config('app.name');
         try {
@@ -73,6 +76,7 @@ class ScanCommand extends Command
         } finally {
             // A later command in this process must not merge them.
             $hostRoutes->clear();
+            $staticFallback->enabled = true;
         }
 
         $metadata = $result->metadata;
@@ -106,7 +110,7 @@ class ScanCommand extends Command
                 'problems' => Doctor::counts($result->metadata['problems']),
                 'output' => $this->display($path),
                 'viewer' => $this->display($viewer),
-                ...array_intersect_key($result->metadata, ['scan_mode' => true, 'fallback_reason' => true]),
+                ...array_intersect_key($result->metadata, ['scan_mode' => true, 'fallback_reason' => true, 'route_fallback' => true]),
                 ...($hostReport === [] ? [] : ['host_runs' => $hostReport]),
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
@@ -130,6 +134,10 @@ class ScanCommand extends Command
         if (($result->metadata['scan_mode'] ?? null) === 'static') {
             $this->components->warn('Routes were read in static mode, not from the router: package routes are missing and others may be too.');
             $this->line("  Reason: {$result->metadata['fallback_reason']}");
+        }
+        if (isset($result->metadata['route_fallback'])) {
+            $fallback = $result->metadata['route_fallback'];
+            $this->components->warn("{$fallback['routes']} route(s) in {$fallback['files']} route file(s) were not registered in this run and are read from the code (inferred). Scan with --host=<host> to load them, or pass --no-static-fallback to leave them out.");
         }
         foreach ($hostReport as $report) {
             $report['ok'] ? $this->components->info($report['message']) : $this->components->error($report['message']);
@@ -288,7 +296,7 @@ class ScanCommand extends Command
         }
 
         $root = $this->laravel->basePath();
-        $reader = new RuntimeRouteReader($this->laravel->make('router'), $root);
+        $reader = new RuntimeRouteReader($this->laravel->make('router'), $root, fallback: StaticFallback::off());
         $fallback = null;
         $routes = RouteSource::definitions(ProjectFiles::for($root), $reader, $fallback);
         if ($fallback !== null) {

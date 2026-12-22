@@ -134,6 +134,10 @@ final class Resolver
                     $confidence = $match->inferred ? Confidence::Inferred : $confidence;
                     $meta += array_filter(['via' => $match->targets[$newTo], 'base_route' => $match->bases[$newTo] ?? null]);
                 }
+                // A route read from the code only (the static fallback) may not exist in the app that runs: a link to it is a guess.
+                if (($resolved->node($newTo)?->meta['not_registered_at_runtime'] ?? false) === true) {
+                    $confidence = Confidence::Inferred;
+                }
                 if ($match === null && isset($splits[$to])) {
                     $meta['variants'] = count($splits[$to]); // one of these routes runs: the viewer can draw them as one
                 }

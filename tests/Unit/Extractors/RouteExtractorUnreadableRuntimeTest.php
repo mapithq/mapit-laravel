@@ -6,6 +6,7 @@ use Mapit\Extractors\RouteExtractor;
 use Mapit\Graph\Graph;
 use Mapit\Routes\RouteAction;
 use Mapit\Routes\RuntimeRouteReader;
+use Mapit\Routes\StaticFallback;
 use Mapit\Support\ProjectFiles;
 use Mapit\Tests\Support\Runtime\RuntimeController;
 
@@ -39,7 +40,7 @@ function scanBooted(): Graph
 {
     $fixture = __DIR__.'/../../Fixtures/apps/unreadable-routes';
     $graph = new Graph;
-    (new RouteExtractor(new RuntimeRouteReader(app()->make('router'), dirname($fixture))))->extract(ProjectFiles::for($fixture), $graph);
+    (new RouteExtractor(new RuntimeRouteReader(app()->make('router'), dirname($fixture), fallback: StaticFallback::off())))->extract(ProjectFiles::for($fixture), $graph);
 
     return $graph;
 }
