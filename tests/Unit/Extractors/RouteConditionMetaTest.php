@@ -1,8 +1,10 @@
 <?php
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Route;
 use Mapit\Extractors\RouteExtractor;
 use Mapit\Graph\Graph;
+use Mapit\Routes\RuntimeRouteReader;
 use Mapit\Scanner;
 use Mapit\Support\ProjectFiles;
 use Mapit\Tests\Support\ExpectedGraph;
@@ -83,7 +85,8 @@ it('marks the routes of a file loaded under a request-host condition with its if
     $condition = "request()->getHost() === config('shop.panel_host')";
     foreach (['route:GET:/dashboard' => 'if', 'route:GET:/orders' => 'if', 'route:GET:/' => 'else', 'route:GET:/cart' => 'else'] as $id => $branch) {
         $meta = $graph->node($id)->meta;
-        expect($meta['condition'])->toBe($condition)
+        // An `else` is the condition false, written so.
+        expect($meta['condition'])->toBe($branch === 'else' ? "! ({$condition})" : $condition)
             ->and($meta['branch'])->toBe($branch)
             ->and($meta['condition_kind'])->toBe('request_host')
             // The `if` that guards the file, not the route call inside the file.
@@ -137,8 +140,8 @@ it('reads every branch of conditions it cannot decide and never skips one', func
         '/a/x' => ['true', 'if', 'other'],
         '/b/x' => ["config('shop.legacy')", 'if', 'env_config'],
         '/c/x' => ["app()->environment('local')", 'elseif', 'env_config'],
-        // `else` carries the condition of its `if`, the one that was false.
-        '/d/x' => ["config('shop.legacy')", 'else', 'env_config'],
+        // `else` is the condition of its `if` false, written so.
+        '/d/x' => ["! (config('shop.legacy'))", 'else', 'env_config'],
         '/e/x' => ["env('SHOP_BETA')", 'if', 'env_config'],
     ];
     foreach ($expected as $uri => [$condition, $branch, $kind]) {
@@ -194,7 +197,7 @@ it('marks the chains of a variable an if assigns again, with the first one after
     $beta = $graph->node('route:GET:/beta/faq')->meta;
     $plain = $graph->node('route:GET:/plain/faq')->meta;
     expect([$beta['condition'], $beta['branch']])->toBe(["config('shop.beta')", 'if'])
-        ->and([$plain['condition'], $plain['branch']])->toBe(["config('shop.beta')", 'after-if'])
+        ->and([$plain['condition'], $plain['branch']])->toBe(["! (config('shop.beta'))", 'after-if'])
         ->and($beta['condition_site']['line'])->toBe(14)
         // One definition read twice: both are variants of the one read first, ids unchanged.
         ->and([$beta['variants'], $plain['variants']])->toBe([2, 2])
@@ -208,7 +211,7 @@ it('marks a route read in a loop and in a ternary', function () {
                 foreach (['en', 'fr'] as $locale) {
                     Route::prefix($locale)->group(base_path('routes/locale.php'));
                 }
-                config('shop.beta') ? $this->mapBeta() : Route::prefix('live')->group(base_path('routes/live.php'));
+                config('shop.beta') ? Route::prefix('beta')->group(base_path('routes/live.php')) : Route::prefix('live')->group(base_path('routes/live.php'));
         PHP),
         'routes/locale.php' => conditionRouteFile("Route::view('/home', 'home');"),
         'routes/live.php' => conditionRouteFile("Route::view('/home', 'home');"),
@@ -219,7 +222,7 @@ it('marks a route read in a loop and in a ternary', function () {
         ->and($loop['condition_kind'])->toBe('other');
 
     $live = $graph->node('route:GET:/live/home')->meta;
-    expect([$live['condition'], $live['branch']])->toBe(["config('shop.beta')", 'else']);
+    expect([$live['condition'], $live['branch']])->toBe(["! (config('shop.beta'))", 'else']);
 });
 
 it('marks a route read plain and under a condition as plain', function () {
@@ -310,5 +313,129 @@ it('gives the edges of a name that reaches variants of one definition the varian
         ->and($edges->pluck('confidence.value')->unique()->all())->toBe(['inferred']);
 
     $faq = $result->graph->node('route:GET:/{locale}/beta/faq')->meta;
-    expect($faq['condition'])->toBe("config('shop.beta')")->and($faq['variants'])->toBe(2);
+    expect($faq['condition'])->toBe("! (config('shop.beta'))")->and($faq['branch'])->toBe('after-if')->and($faq['variants'])->toBe(2);
+});
+
+it('reads both sides of a ternary that picks a mapper, which a plain call never reads', function () {
+    $files = [
+        'app/Providers/RouteServiceProvider.php' => <<<'PHP'
+        <?php
+
+        namespace App\Providers;
+
+        use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+        use Illuminate\Support\Facades\Route;
+
+        class RouteServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->routes(function () {
+                    app()->isLocal() ? $this->mapDev() : $this->mapProd();
+                });
+            }
+
+            protected function mapDev(): void
+            {
+                Route::group([], base_path('routes/dev.php'));
+            }
+
+            protected function mapProd(): void
+            {
+                Route::group([], base_path('routes/prod.php'));
+            }
+        }
+        PHP,
+        'routes/dev.php' => conditionRouteFile("Route::view('/dev', 'dev');"),
+        'routes/prod.php' => conditionRouteFile("Route::view('/home', 'home');"),
+        // The convention is replaced, because the provider has route calls.
+        'routes/web.php' => conditionRouteFile("Route::view('/ignored', 'x');"),
+    ];
+    $graph = conditionScanTemp($files);
+
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/dev', 'route:GET:/home'])
+        ->and($graph->node('route:GET:/dev')->meta['condition'])->toBe('app()->isLocal()')
+        ->and($graph->node('route:GET:/home')->meta['condition'])->toBe('! (app()->isLocal())')
+        ->and($graph->node('route:GET:/home')->meta['branch'])->toBe('else');
+});
+
+it('treats a file loaded under an if and its else as loaded whatever the condition says', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('shop.beta')) {
+                    Route::prefix('shop')->group(base_path('routes/shared.php'));
+                } else {
+                    Route::prefix('shop')->group(base_path('routes/shared.php'));
+                }
+                if (config('shop.a')) {
+                    Route::prefix('x')->group(base_path('routes/shared.php'));
+                } elseif (config('shop.b')) {
+                    Route::prefix('x')->group(base_path('routes/other.php'));
+                } else {
+                    Route::prefix('x')->group(base_path('routes/shared.php'));
+                }
+                if (config('outer')) {
+                    if (config('inner')) {
+                        Route::prefix('n')->group(base_path('routes/shared.php'));
+                    } else {
+                        Route::prefix('n')->group(base_path('routes/shared.php'));
+                    }
+                }
+        PHP),
+        'routes/shared.php' => conditionRouteFile("Route::view('/p', 'p');"),
+        'routes/other.php' => conditionRouteFile("Route::view('/o', 'o');"),
+    ]);
+
+    // Both branches of one `if`/`else`: plain.
+    expect($graph->node('route:GET:/shop/p')->meta)->not->toHaveKey('condition');
+    // An `elseif` may run instead: still conditional.
+    expect($graph->node('route:GET:/x/p')->meta['condition'])->toBe("config('shop.a')");
+    // Nested: only the inner condition drops.
+    expect($graph->node('route:GET:/n/p')->meta['condition'])->toBe("config('outer')")
+        ->and($graph->node('route:GET:/n/p')->meta['branch'])->toBe('if');
+});
+
+it('does not call two routes written on one line variants', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                Route::middleware('web')->group(base_path('routes/web.php'));
+        PHP),
+        'routes/web.php' => conditionRouteFile("Route::view('/a', 'a'); Route::view('/b', 'b');"),
+    ]);
+
+    expect($graph->node('route:GET:/a')->meta)->not->toHaveKey('variants')
+        ->and($graph->node('route:GET:/b')->meta)->not->toHaveKey('variants');
+
+    $both = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                $g = Route::prefix('one');
+                if (config('x')) {
+                    $g = Route::prefix('two');
+                }
+                $g->group(base_path('routes/web.php'));
+        PHP),
+        'routes/web.php' => conditionRouteFile("Route::view('/a', 'a'); Route::view('/b', 'b');"),
+    ]);
+    expect($both->node('route:GET:/one/a')->meta['variants'])->toBe(2)
+        ->and($both->node('route:GET:/two/b')->meta['variants'])->toBe(2)
+        ->and($both->node('route:GET:/one/a')->meta['variant_of'])->not->toBe($both->node('route:GET:/one/b')->meta['variant_of']);
+});
+
+it('gives a booted route the condition of the static route it matches by id', function () {
+    Route::view('/dashboard', 'panel.dashboard')->name('panel.dashboard');
+    Route::view('/cart', 'storefront.cart')->name('storefront.cart');
+    Route::view('/elsewhere', 'x')->name('elsewhere');
+
+    $graph = new Graph;
+    (new RouteExtractor(new RuntimeRouteReader(app()->make('router'), CONDITION_FIXTURE)))->extract(ProjectFiles::for(CONDITION_FIXTURE), $graph);
+
+    $dashboard = $graph->node('route:GET:/dashboard')->meta;
+    expect($dashboard['condition'])->toBe("request()->getHost() === config('shop.panel_host')")
+        ->and($dashboard['branch'])->toBe('if')
+        ->and($dashboard['condition_kind'])->toBe('request_host')
+        ->and($dashboard['condition_site'])->toBe(['file' => 'app/Providers/RouteServiceProvider.php', 'line' => 13])
+        ->and($graph->node('route:GET:/cart')->meta['branch'])->toBe('else')
+        ->and($graph->node('route:GET:/cart')->meta['condition'])->toStartWith('! (');
+    // A route the static reader never read has no condition.
+    expect($graph->node('route:GET:/elsewhere')?->meta ?? [])->not->toHaveKey('condition');
 });

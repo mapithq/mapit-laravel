@@ -29,14 +29,14 @@ final class ConditionKind
 
     private const CONSOLE_FUNCTIONS = ['php_sapi_name'];
 
-    private const ENV_FUNCTIONS = ['env', 'config'];
+    private const ENV_FUNCTIONS = ['env', 'config', 'getenv'];
 
     private const ENV_METHODS = ['environment', 'islocal', 'isproduction'];
 
     private const CONSOLE_METHODS = ['runninginconsole', 'runningunittests'];
 
     /** Functions that are neither a helper of the app nor worth following. */
-    private const KNOWN_FUNCTIONS = ['request', 'url', 'app', 'env', 'config', 'php_sapi_name', 'auth', 'session', 'cache', 'now', 'in_array', 'str_contains', 'str_starts_with', 'str_ends_with', 'isset', 'empty', 'is_null', 'strtolower', 'strtoupper', 'count', 'defined', 'filter_var', 'parse_url'];
+    private const KNOWN_FUNCTIONS = ['request', 'url', 'app', 'env', 'config', 'getenv', 'php_sapi_name', 'auth', 'session', 'cache', 'now', 'in_array', 'str_contains', 'str_starts_with', 'str_ends_with', 'isset', 'empty', 'is_null', 'strtolower', 'strtoupper', 'count', 'defined', 'filter_var', 'parse_url'];
 
     /**
      * @param  (callable(string): ?Expr)|null  $helper  the one expression a helper function returns, when its body is a single `return`
@@ -92,6 +92,15 @@ final class ConditionKind
         if ($node instanceof Expr\ArrayDimFetch && $node->var instanceof Expr\Variable && in_array($node->var->name, ['_SERVER', '_GET', '_POST', '_REQUEST'], true)) {
             return [self::REQUEST_HOST];
         }
+        if ($node instanceof Expr\ArrayDimFetch && $node->var instanceof Expr\Variable && $node->var->name === '_ENV') {
+            return [self::ENV_CONFIG];
+        }
+        // `$this->app['request']`, `app()['request']`
+        if ($node instanceof Expr\ArrayDimFetch && $node->dim instanceof Node\Scalar\String_ && $node->dim->value === 'request'
+            && (($node->var instanceof Expr\PropertyFetch && $node->var->name instanceof Node\Identifier && $node->var->name->toString() === 'app')
+                || ($node->var instanceof Expr\FuncCall && $node->var->name instanceof Node\Name && $node->var->name->toLowerString() === 'app'))) {
+            return [self::REQUEST_HOST];
+        }
         if ($node instanceof Expr\ConstFetch && $node->name->toString() === 'PHP_SAPI') {
             return [self::CONSOLE];
         }
@@ -103,7 +112,7 @@ final class ConditionKind
                 $class === 'Request' => [self::REQUEST_HOST],
                 $class === 'App' && in_array($method, self::ENV_METHODS, true) => [self::ENV_CONFIG],
                 $class === 'App' && in_array($method, ['runninginconsole', 'runningunittests'], true) => [self::CONSOLE],
-                $class === 'Config' => [self::ENV_CONFIG],
+                $class === 'Config', $class === 'Env' => [self::ENV_CONFIG],
                 default => [],
             };
         }

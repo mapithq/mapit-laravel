@@ -112,6 +112,9 @@ final class StaticRouteReader
 
     private ?AppFunctions $appFunctions = null;
 
+    /** @var \SplObjectStorage<RouteDefinition, list<array<string, mixed>>> every condition each route was read under */
+    private \SplObjectStorage $condsOf;
+
     /**
      * @param  list<string>|null  $anyVerbs  the verbs `Route::any()` and `Route::redirect()` register,
      *                                       when the caller knows them (the booted router does)
@@ -132,6 +135,7 @@ final class StaticRouteReader
         $this->variables = [];
         $this->branch = 0;
         $this->appFunctions = null;
+        $this->condsOf = new \SplObjectStorage;
 
         $call = $this->routingCall($files);
         foreach ($call === null ? [] : $this->routingEntries($call) as $entry) {
@@ -403,27 +407,96 @@ final class StaticRouteReader
     }
 
     /**
-     * The same route read twice (a file the app and its provider both load) is one route.
+     * The same route read twice (a file the app and its provider both load) is one route. A route read plain
+     * once and under a condition once runs whatever the condition says, so it is plain; so is one read under
+     * both branches of one `if` and its `else`.
      *
      * @param  list<RouteDefinition>  $routes
      * @return list<RouteDefinition>
      */
     private function unique(array $routes): array
     {
-        $seen = [];
-        $unique = [];
+        $groups = [];
         foreach ($routes as $route) {
             $key = implode('#', [$route->id(), $route->name, $route->file, $route->line, json_encode($route->action), implode(',', array_map(static fn (MiddlewareUse $m): string => $m->id.implode(',', $m->parameters), $route->middleware))]);
-            if (! isset($seen[$key])) {
-                $seen[$key] = count($unique);
-                $unique[] = $route;
-            } elseif ($route->condition === null && $unique[$seen[$key]]->condition !== null) {
-                // Read plain once and under a condition once: it runs whatever the condition says.
-                $unique[$seen[$key]] = $route;
-            }
+            $groups[$key][] = [$route, $this->condsOf[$route] ?? []];
+        }
+
+        $unique = [];
+        foreach ($groups as $items) {
+            $items = $this->collapse($items);
+            $plain = array_values(array_filter($items, static fn (array $item): bool => $item[1] === []));
+            $unique[] = ($plain[0] ?? $items[0])[0];
         }
 
         return $unique;
+    }
+
+    /**
+     * Two reads of one route under the two branches of the same `if` / `else` (the rest of the conditions
+     * equal) are one read under what is left of the conditions. An `if` with an `elseif` does not count:
+     * a third branch may run instead.
+     *
+     * @param  list<array{0: RouteDefinition, 1: list<array<string, mixed>>}>  $items
+     * @return list<array{0: RouteDefinition, 1: list<array<string, mixed>>}>
+     */
+    private function collapse(array $items): array
+    {
+        do {
+            $merged = false;
+            foreach ($items as $i => $a) {
+                foreach ($items as $j => $b) {
+                    if ($j <= $i || ! $this->complementary($a[1], $b[1])) {
+                        continue;
+                    }
+                    $rest = array_slice($a[1], 0, -1);
+                    $items[$i] = [$a[0]->withCondition(...$this->conditionMeta($rest)), $rest];
+                    unset($items[$j]);
+                    $items = array_values($items);
+                    $merged = true;
+                    break 2;
+                }
+            }
+        } while ($merged);
+
+        return $items;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $a
+     * @param  list<array<string, mixed>>  $b
+     */
+    private function complementary(array $a, array $b): bool
+    {
+        if ($a === [] || count($a) !== count($b) || array_slice($a, 0, -1) != array_slice($b, 0, -1)) {
+            return false;
+        }
+        [$x, $y] = [$a[array_key_last($a)], $b[array_key_last($b)]];
+
+        return $x['file'] === $y['file'] && $x['line'] === $y['line'] && $x['elseifs'] === 0 && $y['elseifs'] === 0
+            && in_array([$x['branch'], $y['branch']], [['if', 'else'], ['else', 'if']], true);
+    }
+
+    /**
+     * What `meta.condition` and friends say for these conditions: outermost first, three at most, the branch of
+     * the last one joined, the `if` that guards the route, and what they ask about.
+     *
+     * @param  list<array<string, mixed>>  $all
+     * @return array{0: ?string, 1: ?string, 2: ?array{file: string, line: int}, 3: ?string}
+     */
+    private function conditionMeta(array $all): array
+    {
+        $conds = array_slice($all, 0, self::MAX_CONDITIONS);
+        if ($conds === []) {
+            return [null, null, null, null];
+        }
+
+        return [
+            implode(' && ', array_column($conds, 'text')),
+            $conds[array_key_last($conds)]['branch'],
+            ['file' => $conds[0]['file'], 'line' => $conds[0]['line']],
+            ConditionKind::strongest(...array_column($conds, 'kind')),
+        ];
     }
 
     // ---------------------------------------------------------------- walking
@@ -482,12 +555,13 @@ final class StaticRouteReader
     {
         $this->branch++;
         $line = $if->getStartLine();
-        $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line)));
+        $elseifs = count($if->elseifs);
+        $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs)));
         foreach ($if->elseifs as $elseif) {
-            $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine())));
+            $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, 1)));
         }
         if ($if->else !== null) {
-            $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line)));
+            $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs)));
         }
         $this->branch--;
     }
@@ -500,21 +574,46 @@ final class StaticRouteReader
         return match (true) {
             $stmt instanceof Stmt\Foreach_ => $this->conditionEntry($stmt->expr, 'loop', $file, $line, 'foreach ('.$this->printed($stmt->expr, $file).' as ...)'),
             $stmt instanceof Stmt\While_, $stmt instanceof Stmt\Do_ => $this->conditionEntry($stmt->cond, 'loop', $file, $line, 'while ('.$this->printed($stmt->cond, $file).')'),
-            $stmt instanceof Stmt\For_ => ['text' => 'for (...)', 'branch' => 'loop', 'file' => $file, 'line' => $line, 'kind' => ConditionKind::OTHER],
+            $stmt instanceof Stmt\For_ => ['text' => 'for (...)', 'branch' => 'loop', 'elseifs' => 0, 'file' => $file, 'line' => $line, 'kind' => ConditionKind::OTHER],
             default => null,
         };
     }
 
-    /** @return array{text: string, branch: string, file: string, line: int, kind: string} */
-    private function conditionEntry(Expr $condition, string $branch, string $file, int $line, ?string $text = null): array
+    /** @return array{text: string, branch: string, elseifs: int, file: string, line: int, kind: string} */
+    private function conditionEntry(Expr $condition, string $branch, string $file, int $line, ?string $text = null, int $elseifs = 0): array
     {
         return [
-            'text' => $text ?? $this->printed($condition, $file),
+            // An `else` is the `if` condition false: written `! (cond)`, so nothing reads it the wrong way round.
+            'text' => $text ?? ($branch === 'else' ? $this->negated($this->printed($condition, $file)) : $this->printed($condition, $file)),
             'branch' => $branch,
+            'elseifs' => $elseifs,
             'file' => $file,
             'line' => $line,
             'kind' => ConditionKind::of($condition, fn (string $name): ?Expr => $this->helperReturn($name)),
         ];
+    }
+
+    /** `! (cond)`; a condition that is already `! (x)` gives back `x`. */
+    private function negated(string $text): string
+    {
+        if (preg_match('/^! \((.*)\)$/', $text, $m) === 1 && $this->balanced($m[1])) {
+            return $m[1];
+        }
+
+        return "! ({$text})";
+    }
+
+    private function balanced(string $text): bool
+    {
+        $depth = 0;
+        foreach (str_split($text) as $char) {
+            $depth += $char === '(' ? 1 : ($char === ')' ? -1 : 0);
+            if ($depth < 0) {
+                return false;
+            }
+        }
+
+        return $depth === 0;
     }
 
     /** The condition as the source says it, on one line (names are not resolved to `\\app()`). */
@@ -748,7 +847,11 @@ final class StaticRouteReader
         foreach ($held as $i => $start) {
             if ($start['conds'] === []) {
                 $held[$i]['conds'] = $ctx['conds'];
-                $held[$i]['conds'][array_key_last($ctx['conds'])]['branch'] = 'after-if';
+                $last = array_key_last($ctx['conds']);
+                $held[$i]['conds'][$last]['branch'] = 'after-if';
+                // What ran instead of the branch that assigned: the condition false (an `else` entry already is).
+                $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
+                $held[$i]['conds'][$last]['elseifs'] = 1;
             }
         }
 
@@ -1258,20 +1361,19 @@ final class StaticRouteReader
             $middleware[] = $use;
         }
 
-        // The conditions that count (outermost first, at most three): the text, the branch of the last one, the
-        // `if` that guards the route, and what the conditions ask about. Never a value (ADR 0034, amendment).
-        $conds = array_slice($ctx['conds'], 0, self::MAX_CONDITIONS);
+        // Never a value of the condition (ADR 0034, amendment).
+        [$condition, $branch, $site, $kind] = $this->conditionMeta($ctx['conds']);
 
-        return new RouteDefinition(
+        $definition = new RouteDefinition(
             $methods, $uri, $ctx['domain'], $name, $action, $middleware, $file, $line, $this->lineOf($file, $line),
             domainSource: $ctx['domain'] === null ? null : $ctx['domainSource'],
             prefixSource: $ctx['prefixSource'],
             uriUnreadable: $ctx['prefixSource'] !== null,
-            condition: $conds === [] ? null : implode(' && ', array_column($conds, 'text')),
-            branch: $conds === [] ? null : $conds[array_key_last($conds)]['branch'],
-            conditionSite: $conds === [] ? null : ['file' => $conds[0]['file'], 'line' => $conds[0]['line']],
-            conditionKind: $conds === [] ? null : ConditionKind::strongest(...array_column($conds, 'kind')),
+            condition: $condition, branch: $branch, conditionSite: $site, conditionKind: $kind,
         );
+        $this->condsOf[$definition] = $ctx['conds'];
+
+        return $definition;
     }
 
     /**

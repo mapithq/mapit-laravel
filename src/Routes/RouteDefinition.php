@@ -117,6 +117,17 @@ final readonly class RouteDefinition
         );
     }
 
+    /** The same route with the condition meta set (all null: read plain). */
+    public function withCondition(?string $condition, ?string $branch, ?array $conditionSite, ?string $conditionKind): self
+    {
+        return new self(
+            $this->methods, $this->uri, $this->domain, $this->name, $this->action, $this->middleware,
+            $this->file, $this->line, $this->snippet, $this->vendor, $this->package,
+            $this->domainSource, $this->prefixSource, $this->uriUnreadable,
+            $this->readWithHost, $condition, $branch, $conditionSite, $conditionKind,
+        );
+    }
+
     /** The same route, marked as loaded only by the run for `$host`. */
     public function readWith(string $host): self
     {

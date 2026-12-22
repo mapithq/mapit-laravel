@@ -89,6 +89,7 @@ S under a day, M a few days, L a week or more.
 | R12 | `<base href>` is not modelled: relative links of a document that has one stay unresolved. In a Vue, React or Svelte component only plain `<a>` anchors are affected, when the Inertia root view (`@inertia`, `<x-inertia::app>`) is part of such a document; which root view renders a page is not known, so one is enough. `<Link>` and `router.*` resolve against the current URL. | `<base href="/app/">` | v0.2 |
 | R13 | A bare relative `href` on `<Link>`, `<Form>` or `use:inertia={{ href }}` goes elsewhere with `@inertiajs/core` 2.0.15 to 3.9 on a nested page. Mapit does not read the installed version: it draws the browser's destination, `inferred`. | `<Link href="settings">` on `/admin/users` visits `/admin/admin/settings` | — |
 | R14 | `router.on()` listeners are not read: they run for every visit, not for an element a person uses. | `router.on('before', …)` | — |
+| R15 | A route file loaded with `$this->loadRoutesFrom(...)` (a package-style provider call) is not read in static mode, so its conditions are not marked either. Inside `switch`, `match` and `try`, routes are read but carry no condition: only `if`, `elseif`, `else`, the ternary and loops are marked. | `switch (config('shop.mode')) { case 'a': Route::...; }` | — |
 
 ## Permissions
 

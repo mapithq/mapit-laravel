@@ -24,7 +24,10 @@ final class RouteVariants
             if ($route->file === null || $route->line === null) {
                 continue;
             }
-            $groups[$route->file."\0".$route->line."\0".($route->name ?? '')][$route->id()] = true;
+            // Routes written on one line (`Route::get('/a', ...); Route::get('/b', ...);`) are not variants: the
+            // method and the last URI segment tell them apart, which a group prefix or a domain does not change.
+            $tail = substr($route->uri, (int) strrpos($route->uri, '/'));
+            $groups[implode("\0", [$route->file, $route->line, $route->name ?? '', implode('|', $route->methods), $tail])][$route->id()] = true;
         }
 
         $marks = [];

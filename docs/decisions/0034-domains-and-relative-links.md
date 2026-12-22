@@ -195,8 +195,8 @@ Mapit still reads every branch of an `if`, `elseif`, `else`, ternary or loop (a 
 route definition can give two or three route nodes. Each route read under a condition now says why:
 
 - `meta.condition`: the condition as the source writes it, on one line (`config('shop.beta')`). Nested conditions are
-  joined with ` && `, outermost first, three at most. An `else` carries the condition of its `if`, the one that was
-  false. A loop gives `foreach (<expr> as ...)` or `while (<expr>)`.
+  joined with ` && `, outermost first, three at most. An `else` (and the chain a variable held before an `if`
+  assigned it again) is written `! (cond)`, the `if` condition false; an `elseif` is its own condition. A loop gives `foreach (<expr> as ...)` or `while (<expr>)`.
 - `meta.branch`: the branch of the last condition joined: `if`, `elseif`, `else`, `loop`, or `after-if` for the chain a
   group variable held before an `if` assigned it again.
 - `meta.condition_site`: `{file, line}` of the outermost `if`. When the condition decides whether a route file loads
@@ -212,8 +212,10 @@ route definition can give two or three route nodes. Each route read under a cond
   than once get the count and the id of the one read first. An edge that a route name splits over such routes gets
   `meta.variants` too; it stays `inferred`.
 
-A route read in the plain context has none of these, and a route read both plain and under a condition is plain,
-because it runs whatever the condition says. Route ids do not change and `schema_version` stays 1.
+A route read in the plain context has none of these. A route read both plain and under a condition is plain, because
+it runs whatever the condition says; so is one read under both the `if` and the `else` of one condition (an `if` with
+an `elseif` is not, a third branch may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
+sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan from the command
