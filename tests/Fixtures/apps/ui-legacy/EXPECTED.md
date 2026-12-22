@@ -40,6 +40,7 @@ Unless a row says otherwise, `confidence` is `certain`. `config/livewire.php` is
 |---|---|---|
 | `ui_element:components.order-row:link:GET:orders.show` | `Open` | `resources/views/components/order-row.blade.php:3` |
 | `ui_element:components.order-row:button:JS:#copy-row` | `Copy row` | `resources/views/components/order-row.blade.php:4` |
+| `ui_element:orders.show:link:GET:orders.show` | `Details` | `resources/views/orders/show.blade.php:9` |
 | `ui_element:orders.show:button:POST:orders.approve` | `Approve now` | `resources/views/orders/show.blade.php:22` |
 | `ui_element:orders.show:button:POST:orders.approve~2` | `Approve order` | `resources/views/orders/show.blade.php:23` |
 | `ui_element:orders.show:button:POST:orders.approve~3` | `Reject order` | `resources/views/orders/show.blade.php:25` |
@@ -105,6 +106,18 @@ a `form` element, and the `form="reject-form"` button (`resources/views/orders/a
 `ui_element:orders.actions:form:POST:orders.approve`, submit to `route:POST:/orders/{order}/approve`.
 No script button has a `submits_to` or `navigates_to` edge.
 
+### `navigates_to`
+
+| from | to | confidence |
+|---|---|---|
+| `ui_element:components.order-row:link:GET:orders.show` | `route:GET:/orders/{order}` | certain |
+| `ui_element:orders.show:link:GET:orders.show` | `route:GET:/orders/{order}` | certain |
+| `ui_element:orders.actions:link:GET:orders.show` | `route:GET:/orders/{order}` | certain |
+| `controller_action:App\Http\Controllers\OrderController@approve` | `route:GET:/orders/{order}` | certain |
+
+The last row is the controller's redirect after approving; the other three are the `Open`, `Details` and `Open order` links.
+No script button and no Livewire element has a `navigates_to` edge.
+
 ### `includes`
 
 | from | to | directive | via | confidence |
@@ -160,6 +173,8 @@ All are `certain`: `OrderSearch` renders its view itself, so that `triggers` edg
 
 ## Must not be emitted
 
+- An element written inside a `@slot` copied into the component's page (`page:components.order-row`): the `Details` link
+  (`resources/views/orders/show.blade.php:9`) belongs to `page:orders.show` only.
 - An `includes` edge for `<livewire:legacy-widget />`, `@livewire($widget)` or `<livewire:dynamic-component>`.
 - A `certain` edge reached only through the legacy namespace.
 - A `triggers` edge for `$toggle`, or for `archive`, which the class does not declare.
