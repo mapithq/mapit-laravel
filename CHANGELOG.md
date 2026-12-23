@@ -2,7 +2,7 @@
 
 All notable changes to `mapit` will be documented in this file.
 
-## Unreleased
+## 0.1.5
 
 ### Added
 - A scored accuracy test for the UI layer: `tests/EndToEnd/UiLegacyAccuracyTest.php` scores the `ui-legacy` fixture (legacy `@component`, embedded Livewire components, script buttons, translated labels) against its `EXPECTED.md`: 100% precision and recall on `page`, `ui_element`, `includes`, `triggers` and `navigates_to`, the confidence of every edge, and the "must not be emitted" list. `docs/accuracy.md` has the table. The fixture gained one link inside a `@slot`, so that "slot elements are not copied into the component's page" can fail.
