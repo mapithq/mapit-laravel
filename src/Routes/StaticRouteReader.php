@@ -975,8 +975,8 @@ final class StaticRouteReader
                     $start = $this->applyAttribute($start, $call['name'], $call['args'], $file, $call['line']);
                 }
                 $start = $this->mergeConditions($start, $ctx);
-                // Read in order, a `switch` case or a `try` block is not the path the code takes: the chains made there are approximate.
-                $contexts[] = $this->blocks > 0 ? [...$start, 'approximate' => true] : $start;
+                // Read in order, a `switch` case, a `try` block, a loop or a scope with a `goto` is not the path the code takes: the chains made there are approximate.
+                $contexts[] = $this->blocks > 0 || $this->loops > 0 ? [...$start, 'approximate' => true] : $start;
             }
             $this->variables[$name] = $this->branch > 0 ? [...$this->afterIf($this->variables[$name] ?? [], $ctx), ...$contexts] : $contexts;
         } elseif ($this->branch === 0) {
