@@ -37,19 +37,25 @@ The static reader finds only `/`. Every other route here is `dynamic`, and its n
 | `GET /stock` | `stock.index` | routes/modules/stock.php:6 | routes/web.php:13 | `true` |
 | `GET /admin/orders` | `admin.orders.index` | routes/menu.php:9 | bootstrap/app.php:11 | `true` |
 | `POST /admin/orders` | `admin.orders.store` | routes/menu.php:9 | bootstrap/app.php:11 | `true` |
+| `GET /orders` | `orders.index` | routes/web.php:16 | app/Providers/AppServiceProvider.php:14 | `true` |
+| `GET /orders/{id}` | `orders.show` | routes/web.php:16 | app/Providers/AppServiceProvider.php:15 | `true` |
 
 The two `/admin/orders` routes have `generated_from: {kind: database, table: menu_items}`, and `table:menu_items` has
 `feeds_routes: [routes/menu.php:9]`.
 
-`Route::shopResource('orders')` (routes/web.php:16) registers `GET /orders` and `GET /orders/{id}` through the macro in
-app/Providers/AppServiceProvider.php:13. Both are `dynamic`.
+The two `/orders` routes come from `Route::shopResource('orders')`: they are registered where the macro is called, and
+the line in its body is `registered_via`.
 
 ### Routes of packages and the framework
 
-| Route | Where | Expected |
-|---|---|---|
-| `GET /shopkit/status` | vendor/acme/shopkit/routes/shopkit.php:6, loaded at vendor/acme/shopkit/src/ShopkitServiceProvider.php:11 | `registered_in_vendor: true`; its `registered_at` is the package's route file, not the provider; not `dynamic` |
-| `GET /up` | bootstrap/app.php:9 (`health:`) | `registered_by: framework`, no `registered_at` |
+| Route | Name | `registered_at` | Other keys |
+|---|---|---|---|
+| `GET /shopkit/status` | `shopkit.status` | vendor/acme/shopkit/routes/shopkit.php:7 | `registered_in_vendor: true`, `registered_package: acme/shopkit`, and as today `vendor: true`, `package: acme/shopkit` |
+| `GET /shopkit/orders` | `shopkit.orders` | vendor/acme/shopkit/routes/shopkit.php:8 | `registered_in_vendor: true`, `registered_package: acme/shopkit`; no `vendor` or `package`, since the app's controller handles it |
+| `GET /up` | | none | `registered_by: framework`, and as today `vendor: true`, `package: laravel/framework` (`health:` at bootstrap/app.php:9) |
+
+None is `dynamic`, and none has a `file` or `line`. The site is the package's route file, not the provider that loads it
+(vendor/acme/shopkit/src/ShopkitServiceProvider.php:11).
 
 The framework may add routes of its own (`/storage/{path}`, by Laravel version): they are `registered_by: framework` too.
 
@@ -59,11 +65,12 @@ The framework may add routes of its own (`/storage/{path}`, by Laravel version):
 |---|---|---|---|---|
 | routes/menu.php:9 | loop at routes/menu.php:8 | `database` | `model: App\Models\MenuItem`, `table: menu_items`, `guard: [Schema::hasTable('menu_items')]` (routes/menu.php:7) | 2 |
 | routes/web.php:9 | loop at routes/web.php:8 | `config` | `key: shop.reports` | 2 |
-| routes/web.php:13 | loop at routes/web.php:12 | `files` | `pattern: base_path('routes/modules/*.php')` | 1 per module file, joined by `registered_via` |
-| the `shopResource` macro | app/Providers/AppServiceProvider.php:13, called at routes/web.php:16 | `macro` | `macro: shopResource` | 2 |
+| routes/web.php:13 | loop at routes/web.php:12 | `files` | `pattern: base_path('routes/modules/*.php')` | 2, by `registered_via` |
+| routes/web.php:16 | macro call | `macro` | `macro: shopResource`, `defined_at` app/Providers/AppServiceProvider.php:13 | 2 |
 
-A static scan writes the same sites without `routes`, and `metadata.route_origins.mode: static`. The package's
-`loadRoutesFrom()` is not a site: it is in a package, and the `package` kind is for an app provider.
+Every site has two routes, so they are ordered by file and line. A static scan writes the same sites without `routes`,
+and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is not a site: it is in a package, and the
+`package` kind is for an app provider.
 
 ## Missing names
 
@@ -75,13 +82,14 @@ A static scan writes the same sites without `routes`, and `metadata.route_origin
 | `route('admin.orders.index')` (resources/views/home.blade.php:2) | the route, from the row | `may_be_generated` |
 | `route('admin.orders.export')` (resources/views/home.blade.php:3) | `may_be_generated`, `low` | `may_be_generated`, `low` |
 
-`target.site` is the first site with a `kind` in `route_sites`.
+`target.site` is the first site with a `kind` in `route_sites`: `{file: routes/menu.php, line: 9, kind: database}`.
 
 ## Must not be emitted
 
 - A route built from a seeder, a migration or a data file: no `admin.orders.export` route in any mode.
 - The tracing collection outside `mapit:scan`, `mapit:doctor` and `mapit:impact`.
-- `dynamic` on `GET /`, which the static reader found.
+- `dynamic` on `GET /`, which the static reader found, or on a route a package or the framework registered.
+- `file` or `line` on a route registered in a package.
 - `may_be_generated` when no site has a `kind`, and never `high` or `medium` for a name with that reason.
 - A cleared route cache.
 

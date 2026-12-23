@@ -110,11 +110,19 @@ gaps.
 - The site is the first backtrace frame outside `vendor/laravel/framework/` and Mapit. A package route reports the
   package's own route file (decision 2). Up to three further app frames are kept as `registered_via`. The entry script
   (`artisan`) is never a site.
+- A route made by a macro is registered where the macro is **called**; the line in the macro's body goes to
+  `registered_via` when it is in the app. The first frame alone would give the body, so the frames up to the router's
+  `macroCall()` are passed over (checked in Laravel 11.57.2, 12.77.0 and 13). This is how `Route::resource()` is
+  already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- `registered_in_vendor` and `registered_package` say who **registered** the route. `vendor` and `package` keep their
+  meaning (ADR 0006): whose code **handles** it. The two differ when a package's route file names an app controller, or
+  an app loop names a package's, so the plan's `package` key for the first was renamed.
 - A route with no frame before the entry script, such as `withRouting(health:)`, gets `registered_by: framework` and no
   `registered_at` (decision 7).
 - A runtime route the static reader did not find takes its registration site as the node's `file` / `line`; the action's
   location stays on `handled_by` (decision 3). Such a route is kept even with no action location. Today its node has no
-  `file` at all.
+  `file` at all. A route with `vendor` or `registered_in_vendor` still has none: a node's `file` means the app's own
+  code, and the doctor and the static fallback rely on it. Its site is in `registered_at` only.
 - With a route cache nothing is registered, so nothing is traced: `metadata.route_origins.mode` is `cached` and the
   doctor says to run `php artisan route:clear` (`low`). Mapit never clears the cache.
 - A route added before the collection was installed, or after something else replaced it, has no origin and is counted
@@ -125,15 +133,18 @@ gaps.
 ### Layer 2: runtime against static
 
 - A booted route with no static match by id or by the fallback is `dynamic`: "the static reader did not find it". That is
-  not proof that it is generated (a module provider or an unreadable `if` also causes it). Vendor routes are not marked.
-- `metadata.route_sites` groups those routes by registration site, the largest first.
+  not proof that it is generated (a module provider or an unreadable `if` also causes it). A route that a package or the
+  framework registered is not marked.
+- `metadata.route_sites` groups those routes by site, the largest first. A route counts at the classified site (layer 3)
+  that its `registered_at` or, failing that, its `registered_via` names, else at its `registered_at`. So the routes of
+  files that a `glob()` loop requires count at the `require`.
 
 ### Layer 3: static classification of registration sites
 
 - A `foreach`, `each()` or `array_map()` that registers routes from the loop variable, `Route::{$expr}`, or a `require`
   of a non-literal path is a site. A pure `Routes\RouteSites` classifies what it loops over: `database`, `config`,
   `array`, `files`, `data_file`, `package`, `macro`, `attributes`, `folio`, else `unknown`.
-- A site's line is the line of the call that registers (`Route::...`, `require`), not of the loop: that is the line a
+- A site's line is the line of the call that registers (`Route::...`, a macro call, `require`), not of the loop: that is the line a
   backtrace sees, so the static and the runtime entry for one site can be joined.
 - Guards around a site (`Schema::hasTable()`, `try`) are recorded as written and never evaluated.
 - No edge type fits a table that feeds routes, so it is meta only (decision 4): `feeds_routes` on the table node,
