@@ -1405,3 +1405,14 @@ it('records no conflict for a chain held before an if whose assignment is not di
     'if in a switch case' => ["switch (config('shop.mode')) {\n    case 1:\n        if (shop_enabled()) {\n            \$r = Route::prefix('q');\n        }\n        break;\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
     'loop that may run zero times' => ["foreach (config('shop.domains') as \$d) {\n    if (shop_enabled()) {\n        \$r = Route::domain(\$d);\n    }\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
 ]);
+
+it('records no conflict for a chain assigned in a loop, which may run again or not at all', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile("\$r = Route::prefix('p');\nforeach ([1, 2] as \$i) {\n    if (config('b')) {\n        \$r = Route::prefix('q');\n    }\n    if (! config('b')) {\n        \$r->group(base_path('routes/f.php'));\n    }\n}"),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The `q` read under `b` then `! (b)` is the loop's second turn: a guess, not a path.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/q/x');
+});
