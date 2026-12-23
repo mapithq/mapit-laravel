@@ -107,11 +107,11 @@ final class StaticRouteReader
     /** @var int how many statements deep (if, foreach, ...) the walk is, in the current scope */
     private int $branch = 0;
 
+    /** How many statements that hold the one being read but set no condition (`switch`, `try`, ...) are open, in the current scope. */
+    private int $blocks = 0;
+
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
-
-    /** A call that answers differently each time it runs: the same text twice is then not one condition. */
-    private const CHANGING_CALL = '/\b(?:rand|mt_rand|random_int|random_bytes|lcg_value|uniqid|microtime|hrtime|time|now|shuffle|array_rand|inRandomOrder|random|uuid|ulid|lottery)\s*\(|\bLottery\b|\bStr::(?:random|uuid|ulid)\b/i';
 
     private ?AppFunctions $appFunctions = null;
 
@@ -156,7 +156,7 @@ final class StaticRouteReader
             }
         }
 
-        return $this->unique(array_values(array_filter($this->routes, fn (RouteDefinition $route): bool => ! $this->contradictory($this->condsOf[$route] ?? []))));
+        return $this->unique($this->routes);
     }
 
     // ---------------------------------------------------------------- entries
@@ -480,129 +480,6 @@ final class StaticRouteReader
     }
 
     /**
-     * Conditions that hold a condition and its negation can never all be true, so the route under them is not
-     * one. Only a condition that gives one answer is told apart this way (`answer()`): anything else is kept,
-     * because dropping a reachable route is worse than showing one that is not.
-     *
-     * @param  list<array<string, mixed>>  $conds
-     */
-    private function contradictory(array $conds): bool
-    {
-        $seen = [];
-        foreach ($conds as $cond) {
-            if (($cond['key'] ?? null) === null) {
-                continue;
-            }
-            $id = $cond['scope']."\0".$cond['key'];
-            $seen[$id][$cond['neg'] ? 1 : 0] = true;
-            if (count($seen[$id]) === 2) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * A condition that is the same answer wherever it is read in the source: a function or a static method with
-     * no arguments, a `$this->method()` with none, `config()` or `env()` with literal arguments, or
-     * `app()->environment('literal')`, optionally negated with `!` or compared (`==`, `===`, `!=`, `!==`) to a
-     * literal. Nothing with another `$variable`, and no call that changes (`now()`, `random_int()`). `key` is the
-     * whole source text of the positive form, never the shortened display text; `neg` is whether the condition
-     * is its negation; `scope` is the file when the condition uses `$this`.
-     *
-     * @return array{key: string, neg: bool, scope: string}|null
-     */
-    private function answer(Expr $condition, string $file): ?array
-    {
-        $neg = false;
-        while ($condition instanceof Expr\BooleanNot) {
-            $condition = $condition->expr;
-            $neg = ! $neg;
-        }
-
-        $positive = $condition;
-        $core = $condition;
-        if ($condition instanceof Expr\BinaryOp\Identical || $condition instanceof Expr\BinaryOp\NotIdentical || $condition instanceof Expr\BinaryOp\Equal || $condition instanceof Expr\BinaryOp\NotEqual) {
-            if ($condition instanceof Expr\BinaryOp\NotIdentical || $condition instanceof Expr\BinaryOp\NotEqual) {
-                $neg = ! $neg;
-            }
-            if ($this->literalValue($condition->right)) {
-                $core = $condition->left;
-            } elseif ($this->literalValue($condition->left)) {
-                $core = $condition->right;
-            } else {
-                return null;
-            }
-        }
-
-        $uses = $this->oneAnswerCall($core);
-        if ($uses === null) {
-            return null;
-        }
-        $key = $this->printed($positive, $file, false);
-        if ($positive !== $core) {
-            // `a !== b` and `a === b` are one condition and its negation.
-            $key = preg_replace('/\s*(?:!==|===)\s*/', ' === ', $key) ?? $key;
-            $key = preg_replace('/\s*(?:!=|==)\s*/', ' == ', $key) ?? $key;
-        }
-        if (preg_match(self::CHANGING_CALL, $key) === 1) {
-            return null;
-        }
-
-        return ['key' => $key, 'neg' => $neg, 'scope' => $uses ? $file : ''];
-    }
-
-    /** A literal: a string, a number, `true`, `false` or `null`. */
-    private function literalValue(Expr $expr): bool
-    {
-        if ($expr instanceof Expr\ConstFetch) {
-            return in_array(strtolower($expr->name->toString()), ['true', 'false', 'null'], true);
-        }
-
-        return $expr instanceof Node\Scalar && ! $expr instanceof Node\Scalar\MagicConst && ! str_contains($expr::class, 'Encaps') && ! str_contains($expr::class, 'Interpolated');
-    }
-
-    /** @param  array<Arg|Node\VariadicPlaceholder>  $args */
-    private function literalArgs(array $args): bool
-    {
-        foreach ($args as $arg) {
-            if (! $arg instanceof Arg || $arg->unpack || ! $this->literalValue($arg->value)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /** @return bool|null whether it uses `$this`; null when it is not a one-answer call */
-    private function oneAnswerCall(Expr $expr): ?bool
-    {
-        if ($expr instanceof Expr\FuncCall && $expr->name instanceof Node\Name) {
-            $name = strtolower($expr->name->toString());
-            if ($expr->args === [] || (in_array($name, ['config', 'env'], true) && $this->literalArgs($expr->args))) {
-                return false;
-            }
-
-            return null;
-        }
-        if ($expr instanceof StaticCall && $expr->class instanceof Node\Name && $expr->name instanceof Node\Identifier && $expr->args === []) {
-            return false;
-        }
-        if ($expr instanceof MethodCall && $expr->name instanceof Node\Identifier) {
-            if ($expr->var instanceof Expr\Variable && $expr->var->name === 'this' && $expr->args === []) {
-                return true;
-            }
-            if ($expr->var instanceof Expr\FuncCall && $expr->var->name instanceof Node\Name && strtolower($expr->var->name->toString()) === 'app'
-                && $expr->var->args === [] && $expr->name->toString() === 'environment' && $this->literalArgs($expr->args)) {
-                return false;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * What `meta.condition` and friends say for these conditions: outermost first, three at most, the branch of
      * the last one joined, the `if` that guards the route, and what they ask about.
      *
@@ -657,6 +534,7 @@ final class StaticRouteReader
                 $this->branch--;
             } elseif ($stmt instanceof Stmt) {
                 $this->branch++;
+                $this->blocks++;
                 foreach ($stmt->getSubNodeNames() as $name) {
                     $value = $stmt->{$name};
                     if (is_array($value)) {
@@ -665,6 +543,7 @@ final class StaticRouteReader
                         $this->walk([$value], $file, $ctx);
                     }
                 }
+                $this->blocks--;
                 $this->branch--;
             }
         }
@@ -682,51 +561,14 @@ final class StaticRouteReader
         $line = $if->getStartLine();
         $elseifs = count($if->elseifs);
         $chain = $file.':'.$if->getStartFilePos();
-        // Each arm starts from the variables as they were before the `if`: an assignment in one arm is not seen by the next.
-        $before = $this->variables;
-        $arms = [];
         $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs, $chain)));
-        $arms[] = $this->variables;
         foreach ($if->elseifs as $elseif) {
-            $this->variables = $before;
             $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, $elseifs, $chain)));
-            $arms[] = $this->variables;
         }
         if ($if->else !== null) {
-            $this->variables = $before;
             $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs, $chain)));
-            $arms[] = $this->variables;
         }
-        $this->variables = $this->mergeArms($before, $arms);
         $this->branch--;
-    }
-
-    /**
-     * What a variable holds after an `if`: the chains of every arm that assigned it (each of those arms also holds
-     * the chain from before the `if`, marked `after-if`); a variable no arm assigned is as it was.
-     *
-     * @param  array<string, list<array<string, mixed>>>  $before
-     * @param  list<array<string, list<array<string, mixed>>>>  $arms
-     * @return array<string, list<array<string, mixed>>>
-     */
-    private function mergeArms(array $before, array $arms): array
-    {
-        $merged = $before;
-        foreach (array_unique(array_merge(...array_map('array_keys', $arms))) as $name) {
-            $changed = [];
-            foreach ($arms as $arm) {
-                if (($arm[$name] ?? null) !== ($before[$name] ?? null)) {
-                    foreach ($arm[$name] ?? [] as $chain) {
-                        $changed[serialize($chain)] = $chain;
-                    }
-                }
-            }
-            if ($changed !== []) {
-                $merged[$name] = array_values($changed);
-            }
-        }
-
-        return $merged;
     }
 
     /** @return array{text: string, branch: string, file: string, line: int, kind: string}|null */
@@ -737,7 +579,7 @@ final class StaticRouteReader
         return match (true) {
             $stmt instanceof Stmt\Foreach_ => $this->conditionEntry($stmt->expr, 'loop', $file, $line, 'foreach ('.$this->printed($stmt->expr, $file).' as ...)'),
             $stmt instanceof Stmt\While_, $stmt instanceof Stmt\Do_ => $this->conditionEntry($stmt->cond, 'loop', $file, $line, 'while ('.$this->printed($stmt->cond, $file).')'),
-            $stmt instanceof Stmt\For_ => ['text' => 'for (...)', 'branch' => 'loop', 'elseifs' => 0, 'chain' => "{$file}:{$line}", 'file' => $file, 'line' => $line, 'kind' => ConditionKind::OTHER, 'key' => null, 'neg' => false, 'scope' => ''],
+            $stmt instanceof Stmt\For_ => ['text' => 'for (...)', 'branch' => 'loop', 'elseifs' => 0, 'chain' => "{$file}:{$line}", 'file' => $file, 'line' => $line, 'kind' => ConditionKind::OTHER],
             default => null,
         };
     }
@@ -755,20 +597,7 @@ final class StaticRouteReader
             'file' => $file,
             'line' => $line,
             'kind' => ConditionKind::of($condition, fn (string $name): ?Expr => $this->helperReturn($name)),
-            // What tells it from its negation when nothing is evaluated: see `answer()`. A loop has none.
-            ...($text === null ? $this->answerFields($condition, $branch, $file) : ['key' => null, 'neg' => false, 'scope' => '']),
         ];
-    }
-
-    /** @return array{key: ?string, neg: bool, scope: string} */
-    private function answerFields(Expr $condition, string $branch, string $file): array
-    {
-        $answer = $this->answer($condition, $file);
-        if ($answer === null) {
-            return ['key' => null, 'neg' => false, 'scope' => ''];
-        }
-
-        return ['key' => $answer['key'], 'neg' => $branch === 'else' ? ! $answer['neg'] : $answer['neg'], 'scope' => $answer['scope']];
     }
 
     /** `! (cond)`; a condition that is already `! (x)` gives back `x`. */
@@ -795,7 +624,7 @@ final class StaticRouteReader
     }
 
     /** The condition as the source says it, on one line (names are not resolved to `\\app()`). */
-    private function printed(Expr $expr, string $file, bool $shorten = true): string
+    private function printed(Expr $expr, string $file): string
     {
         $start = $expr->getStartFilePos();
         $end = $expr->getEndFilePos();
@@ -804,7 +633,7 @@ final class StaticRouteReader
             : (new Standard)->prettyPrintExpr($expr);
         $text = trim(preg_replace('/\s+/', ' ', $text) ?? '');
 
-        return $shorten && mb_strlen($text) > 200 ? mb_substr($text, 0, 197).'...' : $text;
+        return mb_strlen($text) > 200 ? mb_substr($text, 0, 197).'...' : $text;
     }
 
     /** The one expression a helper function of the app returns, when its whole body is a single `return`. */
@@ -853,10 +682,10 @@ final class StaticRouteReader
     /** Runs a walk with its own variables: a method, a file or a callback does not see the caller's. */
     private function scoped(callable $walk): void
     {
-        [$variables, $branch] = [$this->variables, $this->branch];
-        [$this->variables, $this->branch] = [[], 0];
+        [$variables, $branch, $blocks] = [$this->variables, $this->branch, $this->blocks];
+        [$this->variables, $this->branch, $this->blocks] = [[], 0, 0];
         $walk();
-        [$this->variables, $this->branch] = [$variables, $branch];
+        [$this->variables, $this->branch, $this->blocks] = [$variables, $branch, $blocks];
     }
 
     /** @param  array<string, mixed>  $ctx */
@@ -1025,7 +854,7 @@ final class StaticRouteReader
             return $held;
         }
         foreach ($held as $i => $start) {
-            if ($start['conds'] === [] || $this->startsWith($ctx['conds'], $start['conds'])) {
+            if ($start['conds'] === [] || $this->madeBeforeThisIf($start['conds'], $ctx['conds'])) {
                 $held[$i]['conds'] = $ctx['conds'];
                 $last = array_key_last($ctx['conds']);
                 $loop = $ctx['conds'][$last]['branch'] === 'loop';
@@ -1034,7 +863,6 @@ final class StaticRouteReader
                 // A loop header is not a condition: it stays as written.
                 if (! $loop) {
                     $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
-                    $held[$i]['conds'][$last]['neg'] = ! ($ctx['conds'][$last]['neg'] ?? false);
                 }
                 $held[$i]['conds'][$last]['chain'] = null;
             }
@@ -1044,15 +872,16 @@ final class StaticRouteReader
     }
 
     /**
-     * Whether `$held` is the first conditions of `$conds` and fewer: a chain made under the outer conditions only,
-     * before the `if` that assigned the variable again.
+     * A chain made under the outer conditions only (`$held`), and the assignment sits directly in the arm of the one
+     * condition that follows them: the chain runs when that condition is false, so the negation is right. Under
+     * two or more further conditions, or inside a `switch` or `try` in the arm, it is not, and the chain stays as it was.
      *
-     * @param  list<array<string, mixed>>  $conds
      * @param  list<array<string, mixed>>  $held
+     * @param  list<array<string, mixed>>  $conds
      */
-    private function startsWith(array $conds, array $held): bool
+    private function madeBeforeThisIf(array $held, array $conds): bool
     {
-        if (count($held) >= count($conds)) {
+        if ($this->blocks !== 0 || count($conds) !== count($held) + 1) {
             return false;
         }
         foreach ($held as $i => $entry) {

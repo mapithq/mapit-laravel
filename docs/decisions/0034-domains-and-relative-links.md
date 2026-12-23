@@ -219,20 +219,13 @@ arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
 A chain a variable held before an `if` assigned it again is read under the outer conditions it was made under and the
-negation of the `if`: `config('a') && ! (config('b'))`. Before, a chain that already had outer conditions (a mapper
-called under `if (x())`) lost the negation and was recorded as `x()` alone. A read whose conditions hold a condition
-and its negation cannot run and is dropped, but only for a condition that is the same answer wherever it is read, and
-when unsure the route is kept (a route shown that cannot run costs less than one missing that can). The forms: a
-function or a static method with no arguments, a `$this->method()` with none (both from one file), `config()` or
-`env()` with literal arguments, or `app()->environment('literal')`, optionally negated with `!` or compared with `==`,
-`===`, `!=` or `!==` to a literal. Anything with another `$variable` (it may have changed between the two reads: a
-parameter that shadows one, a loop variable, `$i++`), a call on a call (`session()->pull('flag')`), and a call that changes
-(`now()`, `time()`, `random_int()`, `Str::random()`, `Lottery`) is not one, and both sides stay. The condition is
-compared by its whole source text, never the display text shortened to 200 characters. Nothing is evaluated: `x()` and
-`! x()` are told apart by the operator, `x()` and `! (x())` by Mapit's own negation.
-
-Each arm of an `if` reads a group variable as it was before the `if`; an assignment in one arm is not seen by the next, and after
-the `if` the variable holds the chains of the arms that assigned it (with the chain from before, marked `after-if`).
+negation of the `if`: `config('a') && ! (config('b'))`. A mapper called under `if (x())` that holds a chain and assigns
+it again under `if (x())` gives `x() && ! (x())`; before, a chain that already had outer conditions lost the negation and
+was recorded as `x()` alone. The negation is written only when the assignment is directly in the arm of the one
+condition that follows the outer ones; deeper (inside a further `if`, a `switch` or a `try` in the arm) the chain
+keeps the conditions it had, because the negation of the last one is then not what decides it. No route is dropped:
+the map shows the code as it is, so a route whose conditions hold a term and its negation (`x() && ! (x())`) is still
+listed, with the condition it was read under (known issue R21).
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
