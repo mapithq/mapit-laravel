@@ -5,6 +5,7 @@ namespace Mapit\Routes;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Process;
+use Mapit\Support\SourceLines;
 use Throwable;
 
 /**
@@ -91,7 +92,7 @@ final class HostRunner
     /** For a crash that never reached the exception handler: the class and message as artisan printed them. */
     private function firstLines(string $output): string
     {
-        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', $output) ?: [])));
+        $lines = array_values(array_filter(array_map('trim', SourceLines::split($output))));
         $text = RouteSource::withoutPaths(implode(' ', array_slice($lines, 0, 2)), $this->app->basePath());
 
         return $text === '' ? 'The process gave no output.' : mb_substr($text, 0, 200);

@@ -14,6 +14,7 @@ use Mapit\Graph\NodeType;
 use Mapit\Policies\PolicyRegistry;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
 
@@ -126,6 +127,6 @@ final class PolicyExtractor implements Extractor
 
     private function evidence(ProjectFiles $files, string $file, int $line): Evidence
     {
-        return new Evidence($file, $line, self::NAME, preg_split('/\R/', $files->read($file))[$line - 1] ?? '');
+        return new Evidence($file, $line, self::NAME, SourceLines::split($files->read($file))[$line - 1] ?? '');
     }
 }

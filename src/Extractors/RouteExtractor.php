@@ -26,6 +26,7 @@ use Mapit\Routes\RouteVariants;
 use Mapit\Routes\RuntimeRouteReader;
 use Mapit\Routes\StaticFallback;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use Throwable;
 
 /**
@@ -458,7 +459,7 @@ final class RouteExtractor implements Extractor
     private function sourceLine(ProjectFiles $files, string $file, int $line): string
     {
         try {
-            return preg_split('/\R/', $files->read($file))[$line - 1] ?? '';
+            return SourceLines::split($files->read($file))[$line - 1] ?? '';
         } catch (Throwable) {
             return '';
         }

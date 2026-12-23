@@ -8,6 +8,7 @@ use Mapit\Support\AppFunctions;
 use Mapit\Support\ConditionKind;
 use Mapit\Support\PhpParserFactory;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
@@ -1773,7 +1774,7 @@ final class StaticRouteReader
 
     private function lineOf(string $file, int $line): string
     {
-        $this->lines[$file] ??= preg_split('/\R/', $this->files->read($file)) ?: [];
+        $this->lines[$file] ??= SourceLines::split($this->files->read($file));
 
         return $this->lines[$file][$line - 1] ?? '';
     }

@@ -11,6 +11,7 @@ use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use PhpParser\Node as AstNode;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Name;
@@ -297,7 +298,7 @@ final class FormRequestExtractor implements Extractor
 
     private function evidence(string $file, int $line): Evidence
     {
-        $this->lines[$file] ??= preg_split('/\R/', $this->files->read($file));
+        $this->lines[$file] ??= SourceLines::split($this->files->read($file));
 
         return new Evidence($file, $line, self::NAME, $this->lines[$file][$line - 1] ?? '');
     }

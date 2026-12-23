@@ -12,6 +12,7 @@ use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 
 /**
  * Turns what `MethodAnalyzer` finds in an entry point (action, listener, job) into
@@ -172,7 +173,7 @@ final class ChainWalker
 
     public function evidence(string $file, int $line): Evidence
     {
-        $this->lines[$file] ??= preg_split('/\R/', $this->files->read($file));
+        $this->lines[$file] ??= SourceLines::split($this->files->read($file));
 
         return new Evidence($file, $line, $this->extractor, $this->lines[$file][$line - 1] ?? '');
     }

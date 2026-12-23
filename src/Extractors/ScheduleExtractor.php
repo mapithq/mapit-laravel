@@ -13,6 +13,7 @@ use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
@@ -225,6 +226,6 @@ final class ScheduleExtractor implements Extractor
 
     private function evidence(string $file, int $line): Evidence
     {
-        return new Evidence($file, $line, self::NAME, preg_split('/\R/', $this->files->read($file))[$line - 1] ?? '');
+        return new Evidence($file, $line, self::NAME, SourceLines::split($this->files->read($file))[$line - 1] ?? '');
     }
 }

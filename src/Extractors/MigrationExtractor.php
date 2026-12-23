@@ -14,6 +14,7 @@ use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Support\PhpParserFactory;
 use Mapit\Support\ProjectFiles;
+use Mapit\Support\SourceLines;
 use PhpParser\Node as AstNode;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Name;
@@ -85,7 +86,7 @@ final class MigrationExtractor implements Extractor
     {
         $source = $this->files->read($file);
         $this->file = $file;
-        $this->lines = preg_split('/\R/', $source);
+        $this->lines = SourceLines::split($source);
 
         $finder = new NodeFinder;
         foreach ($finder->findInstanceOf(PhpParserFactory::parse($source)->stmts, Stmt\ClassMethod::class) as $method) {
