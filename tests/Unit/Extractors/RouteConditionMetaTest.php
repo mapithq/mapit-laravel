@@ -1158,6 +1158,42 @@ it('does not read a closure in the arm under the chain held before the if', func
         ->and(array_keys(conditionOf($graph)))->not->toContain('route:GET:/p/in-closure');
 });
 
+it('keeps the chain held before the if in an arm when the assignment is in a switch or try that may not run', function (string $block) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<PHP
+        \$r = Route::prefix('p');
+        if (shop_enabled()) {
+            {$block}
+            \$r->group(base_path('routes/a.php'));
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+    ]);
+
+    // `case 1` may not run: `/p/a` is read as it was before, and so is `/q/a`.
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/p/a', 'route:GET:/q/a');
+})->with([
+    'switch' => ["switch (config('shop.mode')) {\n    case 1:\n        \$r = Route::prefix('q');\n        break;\n}"],
+    'try' => ["try {\n    \$r = Route::prefix('q');\n} catch (\\Throwable \$e) {\n}"],
+]);
+
+it('keeps the chain held before the if in an arm that a loop may run again', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        foreach ([1, 2] as $i) {
+            if (config('a')) {
+                $r = Route::prefix('q');
+                $r->group(base_path('routes/a.php'));
+            }
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+    ]);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/p/a', 'route:GET:/q/a');
+});
+
 /** @return array<string, array<string, mixed>> id => meta.condition_conflict, for the routes that have it */
 function conflictOf(Graph $graph): array
 {
@@ -1352,3 +1388,20 @@ it('records no conflict for a route read plain once, or under an if and its else
     expect(conflictOf($graph))->toBe([])
         ->and($graph->node('route:GET:/x')->meta)->not->toHaveKey('condition_conflict');
 });
+
+it('records no conflict for a chain held before an if whose assignment is not directly in that if', function (string $body) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile("\$r = Route::prefix('p');\n".$body),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` is read under the negation text, but it runs when `beta()` is false OR `shop_enabled()` is: the text is not a fact.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/p/x')
+        ->and(count(conditionRouteIds($graph)))->toBeGreaterThan(1);
+})->with([
+    'nested if' => ["if (shop_enabled()) {\n    if (beta()) {\n        \$r = Route::prefix('q');\n    }\n}\nif (beta()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'switch case in an if' => ["if (shop_enabled()) {\n    switch (config('shop.mode')) {\n        case 1:\n            \$r = Route::prefix('q');\n            break;\n    }\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'if in a switch case' => ["switch (config('shop.mode')) {\n    case 1:\n        if (shop_enabled()) {\n            \$r = Route::prefix('q');\n        }\n        break;\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'loop that may run zero times' => ["foreach (config('shop.domains') as \$d) {\n    if (shop_enabled()) {\n        \$r = Route::domain(\$d);\n    }\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+]);

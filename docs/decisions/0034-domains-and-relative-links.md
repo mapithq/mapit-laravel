@@ -244,6 +244,8 @@ The chain a variable held before an `if` that an arm assigns again is kept for a
 negated condition). The arm itself does not read that copy: inside it the variable is the one the arm assigned. Before,
 `if (a()) { $r = Route::prefix('q'); $r->group('a.php'); }` also read `a.php` under `p` and `! (a()) && a()`, a path no
 code takes (an `elseif` arm gave `! (b) && b`). Only the invented path is no longer listed.
+Where the assignment may not run (inside a `switch` or `try` in the arm) or the arm may run again (a loop, a `goto`, an
+included file), the copy is still read in the arm, as before: a route that may be reachable is never dropped.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
@@ -276,10 +278,13 @@ namespaces, or imported from two places, is two calls. A variable, a property, a
 with an argument that is not a literal, a call that changes between two reads (`now()`, `random_int()`, ...), `&&` and
 `||` have no identity and are never compared. Loose and strict comparison are never mixed.
 
-It is also left unset where Mapit's own reading of the path may be wrong: a group variable assigned inside a `switch`
-case or a `try`, `catch` or `finally` block (those are read in order, not as the code runs them), the copy of a chain
-held before an `if` that has an `elseif` (it also runs when an earlier arm was taken), a booted runtime route and a
-vendor route. A route read twice, once with a conflict and once without, has none: the clean read registers it.
+It is also left unset where Mapit's own reading of the path may be wrong. The negation `! (cond)` of the chain a
+variable held before an `if` is a fact only when the assignment sits directly in that `if`'s arm: one more condition
+than the chain was made under (the test `madeBeforeThisIf()` uses), outside a `switch`, `try` or loop, and not behind
+an `elseif`. Otherwise the text stays as it was, but it has no identity and is never compared. A chain assigned, or
+changed for after an `if`, inside a `switch`, a `try`, a loop or a scope read in order is `approximate`, and so is any
+route read through it. Also left out: a booted runtime route and a vendor route. A route read twice, once with a
+conflict and once without, has none: the clean read registers it.
 
 ## Consequences
 
