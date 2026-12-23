@@ -42,6 +42,26 @@ lists them and can fail a CI job, and for the same list in the viewer.
   `csrf_field()` / `csrf_token()` between `<form>` and `</form>`. Inertia forms are not checked:
   Inertia sends the token itself.
 
+## Amendment: a route read under a condition and its negation (2026-12-23)
+
+`route_conditions_conflict` (`low`) reports a route that the scan read under a condition and under its negation
+(`shop_enabled()` and `! (shop_enabled())`). Taken as written, it is registered only if the call answers differently
+the second time, so it may never be. It is a possibility: Mapit reads source text and runs none of it, so the severity
+is `low` (only `high` fails `mapit:doctor`; the exit code does not change), the message says "if ... gives the same
+answer both times", and the fix says when to leave the code as it is. The route stays on the map and in the graph.
+
+- It reads `meta.condition_conflict` (ADR 0034, amendment), which is set only for conditions that give the same answer
+  each time they are read, compared by resolved name, and never for a path Mapit may have read wrongly (a `switch` or
+  `try` block, the chain held before an `if` with an `elseif`). A route read once without the conflict has none.
+- One problem per cause: routes of one file under one pair of `if` lines are one problem, with the count; a definition
+  read under several prefixes or domains counts once. It names the route file and the first route, both `if` lines,
+  and points the fix at the second one.
+- In runtime mode only a route the router did not register is reported (one it registered can register).
+- A `config()` condition whose key either file sets (`config(['k' => ...])`, `Config::set('k', ...)`) is skipped: it
+  can differ between the two reads.
+- What it misses is in known issue R21: different literals of one key, `env()` against `config()`, a repeated
+  condition in an `elseif`, `a() && ! a()` in one condition, conditions on variables or calls on calls.
+
 ## Consequences
 
 - `graph.json` gains `metadata.problems`; `ui_element` may gain `meta.csrf`. Schema stays v1:
