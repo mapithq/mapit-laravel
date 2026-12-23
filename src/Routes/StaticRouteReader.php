@@ -528,9 +528,11 @@ final class StaticRouteReader
      */
     private function walk(array $stmts, string $file, array $ctx): void
     {
-        // A label is a place a `goto` can jump back to: the statements of this list can run again, as in a loop.
-        $labelled = array_filter($stmts, static fn ($stmt): bool => $stmt instanceof Stmt\Label) !== [];
-        $labelled && $this->loops++;
+        // The top of a scope (file, method, closure): when anything in it can run a statement twice or share a variable
+        // with another run (`goto`, `static`, `global`, references, variable variables), its `if` arms stay in order,
+        // as they are in a loop. Keeping a route no code path reads is acceptable; losing one is not.
+        $unsure = $this->branch === 0 && $this->loops === 0 && $this->breaksOnePass($stmts);
+        $unsure && $this->loops++;
         foreach ($stmts as $stmt) {
             if ($stmt instanceof Stmt\Expression) {
                 $this->walkExpr($stmt->expr, $file, $ctx);
@@ -559,7 +561,25 @@ final class StaticRouteReader
                 $this->branch--;
             }
         }
-        $labelled && $this->loops--;
+        $unsure && $this->loops--;
+    }
+
+    /**
+     * Whether a scope holds a construct that breaks "fresh variables, one pass over the statements": a `goto` label,
+     * a `static` or `global` variable, a reference (`=&`, `&$param`, `use (&$x)`) or a variable variable. The whole body is
+     * searched, nested closures included.
+     *
+     * @param  array<Node>  $stmts
+     */
+    private function breaksOnePass(array $stmts): bool
+    {
+        return (new NodeFinder)->findFirst($stmts, static fn (Node $node): bool => $node instanceof Stmt\Label
+            || $node instanceof Stmt\Static_
+            || $node instanceof Stmt\Global_
+            || $node instanceof Expr\AssignRef
+            || ($node instanceof Node\Param && $node->byRef)
+            || ($node instanceof Node\ClosureUse && $node->byRef)
+            || ($node instanceof Expr\Variable && ! is_string($node->name))) !== null;
     }
 
     /**

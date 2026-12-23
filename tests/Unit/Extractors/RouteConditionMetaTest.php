@@ -950,3 +950,99 @@ it('reads the arms of an if apart in a provider method called inside a loop, whi
     expect(array_keys(conditionOf($graph)))->toContain('route:POST:/p/orders/{order}/approve')
         ->and(array_keys(conditionOf($graph)))->not->toContain('route:POST:/q/orders/{order}/approve');
 });
+
+it('keeps the arms of an if in order when a goto can jump into an arm', function (string $else) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<PHP
+        \$r = Route::prefix('p');
+        if (config('a')) {
+            \$r = Route::prefix('q');
+            goto inside;
+        } else {
+        {$else}
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/q/orders/{order}/approve');
+})->with([
+    'label in the else arm' => ["inside:\n\$r->group(base_path('routes/a.php'));"],
+    'label in an if inside the else arm' => ["if (config('b')) {\ninside:\n\$r->group(base_path('routes/a.php'));\n}"],
+]);
+
+it('keeps the arms of an if in order in a method with a static variable that is called more than once', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => <<<'PHP'
+        <?php
+
+        namespace App\Providers;
+
+        use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+        use Illuminate\Support\Facades\Route;
+
+        class RouteServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->routes(function () {
+                    foreach ([1, 2] as $i) {
+                        $this->mapPart();
+                    }
+                });
+            }
+
+            protected function mapPart(): void
+            {
+                static $r = null;
+                if ($r === null) {
+                    $r = Route::prefix('q');
+                } else {
+                    $r->group(base_path('routes/a.php'));
+                }
+            }
+        }
+        PHP,
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/q/orders/{order}/approve');
+});
+
+it('keeps the arms of an if in order in a scope that has a construct sharing variables between runs', function (string $line) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<PHP
+        {$line}
+        \$r = Route::prefix('p');
+        if (config('a')) {
+            \$r = Route::prefix('q');
+        } else {
+            \$r->group(base_path('routes/a.php'));
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    // Mapit cannot tell what such a scope shares, so it reads the arms in order, as before, and keeps both reads.
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/p/orders/{order}/approve', 'route:POST:/q/orders/{order}/approve');
+})->with([
+    'global' => ['global $shared;'],
+    'static' => ['static $count = 0;'],
+    'reference assignment' => ['$alias = &$GLOBALS;'],
+    'variable variable' => ["\$name = 'r'; \$\$name = 1;"],
+    'by-reference parameter' => ['$f = function (array &$list) { $list[] = 1; };'],
+    'by-reference use' => ['$n = 0; $g = function () use (&$n) { $n++; };'],
+]);
+
+it('reads the arms apart in a scope with none of those constructs', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        $r = Route::prefix('q');
+    } else {
+        $r->group(base_path('routes/a.php'));
+    }
+    PHP);
+
+    expect(array_keys(conditionOf($graph)))->not->toContain('route:GET:/q/a');
+});
