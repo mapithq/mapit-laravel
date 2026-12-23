@@ -140,6 +140,7 @@ final class RouteExtractor implements Extractor
             'branch' => $route->branch,
             'condition_site' => $route->conditionSite,
             'condition_kind' => $route->conditionKind,
+            'condition_conflict' => $route->conditionConflict,
             'variants' => $variants['variants'] ?? null,
             'variant_of' => $variants['variant_of'] ?? null,
             'not_registered_at_runtime' => $route->notRegistered ? true : null,

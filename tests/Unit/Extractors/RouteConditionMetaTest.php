@@ -1193,3 +1193,226 @@ it('keeps the chain held before the if in an arm that a loop may run again', fun
 
     expect(array_keys(conditionOf($graph)))->toContain('route:GET:/p/a', 'route:GET:/q/a');
 });
+
+/** @return array<string, array<string, mixed>> id => meta.condition_conflict, for the routes that have it */
+function conflictOf(Graph $graph): array
+{
+    $out = [];
+    foreach (conditionRouteIds($graph) as $id) {
+        if (isset($graph->node($id)->meta['condition_conflict'])) {
+            $out[$id] = $graph->node($id)->meta['condition_conflict'];
+        }
+    }
+
+    return $out;
+}
+
+it('records the condition a route is read under and its negation, and keeps every route', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider('shop_enabled()', <<<'PHP'
+                $r = Route::middleware('web')->prefix('shop');
+                if (shop_enabled()) {
+                    $r = Route::domain('shop.test')->prefix('s');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');", "Route::view('/y', 'y');"),
+    ]);
+
+    // The provider's `if` is line 13, the mapper's is line 22. Nothing is dropped.
+    $conflict = ['condition' => 'shop_enabled()', 'site' => ['file' => 'app/Providers/RouteServiceProvider.php', 'line' => 13], 'negation' => '! (shop_enabled())', 'negation_site' => ['file' => 'app/Providers/RouteServiceProvider.php', 'line' => 22]];
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/shop/x', 'route:GET:/shop/y', 'route:GET:shop.test/s/x', 'route:GET:shop.test/s/y'])
+        ->and(conflictOf($graph))->toBe(['route:GET:/shop/x' => $conflict, 'route:GET:/shop/y' => $conflict]);
+});
+
+it('records a conflict between conditions written in the forms that answer the same each time', function (string $outer, string $inner, string $route) {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider($outer, <<<PHP
+                \$r = Route::prefix('p');
+                if ({$inner}) {
+                    \$r = Route::prefix('q');
+                }
+                \$r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` runs when the inner condition is false: it contradicts an outer one that says it is true. `q` runs when it
+    // is true: it contradicts an outer one that says it is false.
+    expect(array_keys(conflictOf($graph)))->toBe([$route]);
+})->with([
+    'function' => ['shop_enabled()', 'shop_enabled()', 'route:GET:/p/x'],
+    'negated outer' => ['! shop_enabled()', 'shop_enabled()', 'route:GET:/q/x'],
+    'config' => ["config('a')", 'config("a")', 'route:GET:/p/x'],
+    'not config' => ["! config('a')", "config('a')", 'route:GET:/q/x'],
+    'environment' => ["app()->environment('local')", "app()->environment('local')", 'route:GET:/p/x'],
+    'strict comparison' => ["config('mode') === 'live'", "config('mode') === 'live'", 'route:GET:/p/x'],
+    'strict not equal outer' => ["config('mode') !== 'live'", "config('mode') === 'live'", 'route:GET:/q/x'],
+    'this method' => ['$this->shopOn()', '$this->shopOn()', 'route:GET:/p/x'],
+]);
+
+it('does not record a conflict for a condition that may answer differently or that Mapit cannot name', function (string $outer, string $inner) {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider($outer, <<<PHP
+                \$r = Route::prefix('p');
+                if ({$inner}) {
+                    \$r = Route::prefix('q');
+                }
+                \$r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The route is still there, read under both.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/p/x', 'route:GET:/q/x');
+})->with([
+    'now' => ['now()', 'now()'],
+    'random' => ['random_int(1, 2)', 'random_int(1, 2)'],
+    'pulled from the session' => ["session()->pull('x')", "session()->pull('x')"],
+    'variable' => ['$shop', '$shop'],
+    'property' => ['$this->enabled', '$this->enabled'],
+    'non-literal argument' => ['config($key)', 'config($key)'],
+    'other config key' => ["config('a')", "config('b')"],
+    'other literal' => ["config('mode') === 'live'", "config('mode') === 'beta'"],
+    'loose and strict' => ["config('mode') == 'live'", "config('mode') !== 'live'"],
+    'env and config' => ["env('A')", "config('a')"],
+    'call on a call' => ['request()->isSecure()', 'request()->isSecure()'],
+    'both at once' => ['a() && b()', 'a() && b()'],
+]);
+
+it('does not mistake the same written name for the same call', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => str_replace('use Illuminate\Support\Facades\Route;', "use Illuminate\\Support\\Facades\\Route;\nuse App\\One\\Feature;", conditionMapperProvider('Feature::on() && shop_enabled()', <<<'PHP'
+                Route::group([], base_path('routes/shop.php'));
+        PHP)),
+        // No `namespace`: this `shop_enabled()` is the global function, the provider's is `App\Providers\shop_enabled()`.
+        'routes/shop.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\nuse App\\Two\\Feature;\n\nif (! Feature::on() && ! shop_enabled()) {\n    Route::view('/x', 'x');\n}\n",
+    ]);
+
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toBe(['route:GET:/x']);
+});
+
+it('does not record a conflict for a route whose chain was made in a switch case or a try block', function (string $block) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<PHP
+        \$r = Route::prefix('p');
+        {$block}
+        PHP),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // Read in order, a case or a `try` block is not the path the code takes: the `q` chain made under `config('b')`
+    // is read in a block that runs when `config('b')` is false. The conditions are a guess, so nothing is said.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/q/x');
+})->with([
+    'switch' => ["switch (\$mode) {\n    case 'x':\n        if (config('b')) {\n            \$r = Route::prefix('q');\n        }\n        break;\n    default:\n        if (! config('b')) {\n            \$r->group(base_path('routes/f.php'));\n        }\n}"],
+    'try' => ["try {\n    if (config('b')) {\n        \$r = Route::prefix('q');\n    }\n} catch (\\Throwable \$e) {\n    if (! config('b')) {\n        \$r->group(base_path('routes/f.php'));\n    }\n}"],
+    'finally' => ["try {\n    if (config('b')) {\n        \$r = Route::prefix('q');\n    }\n} finally {\n    if (! config('b')) {\n        \$r->group(base_path('routes/f.php'));\n    }\n}"],
+]);
+
+it('records a conflict for the same chain made and read outside a switch or a try', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        if (config('b')) {
+            $r = Route::prefix('q');
+        }
+        if (! config('b')) {
+            $r->group(base_path('routes/f.php'));
+        }
+        PHP),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(array_keys(conflictOf($graph)))->toBe(['route:GET:/q/x']);
+});
+
+it('does not record a conflict for the chain held before an if that has an elseif', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        if (config('a')) {
+            Route::view('/a', 'a');
+        } elseif (config('b')) {
+            $r = Route::prefix('q');
+        }
+        if (config('b')) {
+            $r->group(base_path('routes/f.php'));
+        }
+        PHP),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` also runs when `a` and `b` are both true: `! (b)` is the text Mapit gives it, not a fact about the code.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/p/x', 'route:GET:/q/x');
+});
+
+it('does not record a conflict for a route that one of its reads registers', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        if (config('b')) {
+            $r = Route::prefix('q');
+        }
+        if (config('b')) {
+            $r->group(base_path('routes/f.php'));
+        }
+        if (config('c')) {
+            Route::prefix('p')->group(base_path('routes/f.php'));
+        }
+        PHP),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // One read of `/p/x` is under `b` and `! (b)`, the other under `c` alone: that one can register it.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/p/x', 'route:GET:/q/x');
+});
+
+it('records no conflict for a route read plain once, or under an if and its else', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                if (config('a')) {
+                    Route::group([], base_path('routes/shop.php'));
+                } else {
+                    Route::group([], base_path('routes/shop.php'));
+                }
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conflictOf($graph))->toBe([])
+        ->and($graph->node('route:GET:/x')->meta)->not->toHaveKey('condition_conflict');
+});
+
+it('records no conflict for a chain held before an if whose assignment is not directly in that if', function (string $body) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile("\$r = Route::prefix('p');\n".$body),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` is read under the negation text, but it runs when `beta()` is false OR `shop_enabled()` is: the text is not a fact.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/p/x')
+        ->and(count(conditionRouteIds($graph)))->toBeGreaterThan(1);
+})->with([
+    'nested if' => ["if (shop_enabled()) {\n    if (beta()) {\n        \$r = Route::prefix('q');\n    }\n}\nif (beta()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'switch case in an if' => ["if (shop_enabled()) {\n    switch (config('shop.mode')) {\n        case 1:\n            \$r = Route::prefix('q');\n            break;\n    }\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'if in a switch case' => ["switch (config('shop.mode')) {\n    case 1:\n        if (shop_enabled()) {\n            \$r = Route::prefix('q');\n        }\n        break;\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+    'loop that may run zero times' => ["foreach (config('shop.domains') as \$d) {\n    if (shop_enabled()) {\n        \$r = Route::domain(\$d);\n    }\n}\nif (shop_enabled()) {\n    \$r->group(base_path('routes/f.php'));\n}"],
+]);
+
+it('records no conflict for a chain assigned in a loop, which may run again or not at all', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile("\$r = Route::prefix('p');\nforeach ([1, 2] as \$i) {\n    if (config('b')) {\n        \$r = Route::prefix('q');\n    }\n    if (! config('b')) {\n        \$r->group(base_path('routes/f.php'));\n    }\n}"),
+        'routes/f.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The `q` read under `b` then `! (b)` is the loop's second turn: a guess, not a path.
+    expect(conflictOf($graph))->toBe([])
+        ->and(conditionRouteIds($graph))->toContain('route:GET:/q/x');
+});

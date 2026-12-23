@@ -262,6 +262,30 @@ registered at least one route, or one that is also loaded without a condition. `
 is `mapit:scan --host=<host>`. When two files define the same URI, a booted route takes the static definition whose
 action is the same, so the file that loaded is the one credited (route ids do not change).
 
+### A route read under a condition and under its negation
+
+A route can be read under `shop_enabled()` (the `if` that loads its file) and under `! (shop_enabled())` (the chain a
+variable held before an inner `if` assigned it again). Taken at face value the route is registered only if the call
+answers differently the second time. Mapit never evaluates a condition, so it keeps the route on the map exactly as
+read and says so on the node: `meta.condition_conflict` (`condition`, `site`, `negation`, `negation_site`: the two
+texts, each with the file and line of its `if`). Route ids and `schema_version` (1) do not change; no route is dropped.
+
+The conflict is set only when Mapit can say the two conditions ask the same thing (`Routes\ConditionIdentity`): a
+function, a static method or `$this->method()` with no arguments, `config()` or `env()` with literal arguments, and
+`app()->environment()` with literal arguments, optionally negated or compared with `==`, `!=`, `===` or `!==` to a
+literal. They are compared by the name PHP resolves them to, not by the printed text: the same written name in two
+namespaces, or imported from two places, is two calls. A variable, a property, an array read, a call on a call, a call
+with an argument that is not a literal, a call that changes between two reads (`now()`, `random_int()`, ...), `&&` and
+`||` have no identity and are never compared. Loose and strict comparison are never mixed.
+
+It is also left unset where Mapit's own reading of the path may be wrong. The negation `! (cond)` of the chain a
+variable held before an `if` is a fact only when the assignment sits directly in that `if`'s arm: one more condition
+than the chain was made under (the test `madeBeforeThisIf()` uses), outside a `switch`, `try` or loop, and not behind
+an `elseif`. Otherwise the text stays as it was, but it has no identity and is never compared. A chain assigned, or
+changed for after an `if`, inside a `switch`, a `try`, a loop or a scope read in order is `approximate`, and so is any
+route read through it. Also left out: a booted runtime route and a vendor route. A route read twice, once with a
+conflict and once without, has none: the clean read registers it.
+
 ## Consequences
 
 - Ids of routes with a non-literal domain change once. Saved graphs and diffs that hold them will show
