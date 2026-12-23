@@ -1008,13 +1008,22 @@ final class StaticRouteReader
                 if (! $loop) {
                     $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
                     $held[$i]['conds'][$last]['neg'] = ! $ctx['conds'][$last]['neg'];
-                    // Behind an `elseif` the chain also runs when an earlier arm was taken, so the negation is only the text's: it says nothing for the conflict.
-                    if ($ctx['conds'][$last]['branch'] === 'elseif' || $ctx['conds'][$last]['elseifs'] > 0) {
+                    // The negation is a fact for the conflict only when the chain runs exactly when this condition is false: the
+                    // assignment is directly in the arm of one more condition than the chain was made under (the test
+                    // `madeBeforeThisIf()` uses), outside a `switch`, `try` or loop, and not behind an `elseif` (the chain
+                    // also runs when an earlier arm was taken). Otherwise the text stays and says nothing for the conflict.
+                    if (! $this->exactNegation($start['conds'], $ctx['conds'])) {
                         $held[$i]['conds'][$last]['key'] = null;
                     }
                 }
+                // Made inside a `switch`, a `try`, a loop or a scope read in order, the chain is Mapit's guess of the path.
+                if ($this->blocks > 0 || $this->loops > 0) {
+                    $held[$i]['approximate'] = true;
+                }
                 // Read after that `if`, not inside its arm: the arm that assigned the variable reads what it assigned.
-                $held[$i]['pending'] = $loop ? null : $this->armKey($ctx['conds'][$last]);
+                // Not when the assignment may not run (inside a `switch` or `try`) or the arm may run again or in another order (a loop,
+                // a `goto`, an included file): there the earlier chain is still read in the arm, as it was before.
+                $held[$i]['pending'] = $loop || $this->blocks > 0 || $this->loops > 0 ? null : $this->armKey($ctx['conds'][$last]);
                 $held[$i]['conds'][$last]['chain'] = null;
             }
         }
@@ -1035,6 +1044,24 @@ final class StaticRouteReader
             $this->variables[$name] ?? [],
             fn (array $chain): bool => ! isset($chain['pending']) || ! in_array($chain['pending'], $this->openChains, true),
         ));
+    }
+
+    /**
+     * Whether a chain made under `$held` runs exactly when the last of `$conds` is false: one more condition than the
+     * chain was made under, no `switch`, `try` or loop open or in the conditions, and the last one is not an `elseif`
+     * or the arm of an `if` that has one.
+     *
+     * @param  list<array<string, mixed>>  $held
+     * @param  list<array<string, mixed>>  $conds
+     */
+    private function exactNegation(array $held, array $conds): bool
+    {
+        $last = $conds[array_key_last($conds)];
+        if ($this->blocks !== 0 || $this->loops !== 0 || count($conds) !== count($held) + 1 || $last['branch'] === 'elseif' || $last['elseifs'] > 0) {
+            return false;
+        }
+
+        return array_filter($conds, static fn (array $c): bool => $c['branch'] === 'loop') === [];
     }
 
     /**

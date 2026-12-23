@@ -239,3 +239,10 @@ it('reports nothing for conditions Mapit cannot say answer the same each time', 
     'another key' => ["config('a')", "config('b')"],
     'another literal' => ["config('m') === 'live'", "config('m') === 'beta'"],
 ]);
+
+it('leaves out a conflict whose two conditions are on the same line', function () {
+    $same = ['condition' => 'shop_enabled()', 'site' => ['file' => 'routes/shop.php', 'line' => 3], 'negation' => '! (shop_enabled())', 'negation_site' => ['file' => 'routes/shop.php', 'line' => 3]];
+
+    expect(conflictDiagnose([conflictNode('/shop/x', 5, ['condition_conflict' => $same])]))->toBe([])
+        ->and(conflictDiagnose([conflictNode('/shop/x', 5)]))->toHaveCount(1);
+});

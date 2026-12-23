@@ -31,7 +31,8 @@ final class RouteConditionsConflict implements Check
             if (! is_array($conflict) || ! Routes::ownedByApp($route) || ! $this->reportable($route, $index)) {
                 continue;
             }
-            if ($this->setsConfig($conflict, $index)) {
+            // Both conditions on one line (`goto` back to it, or one line of source): a contradiction Mapit cannot tell from the one `if` read twice.
+            if ($conflict['site'] === $conflict['negation_site'] || $this->setsConfig($conflict, $index)) {
                 continue;
             }
 
