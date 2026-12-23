@@ -51,8 +51,10 @@ is `low` (only `high` fails `mapit:doctor`; the exit code does not change), the 
 answer both times", and the fix says when to leave the code as it is. The route stays on the map and in the graph.
 
 - It reads `meta.condition_conflict` (ADR 0034, amendment), which is set only for conditions that give the same answer
-  each time they are read, compared by resolved name, and never for a path Mapit may have read wrongly (a `switch` or
-  `try` block, the chain held before an `if` with an `elseif`). A route read once without the conflict has none.
+  each time they are read, compared by resolved name, and never for a path Mapit may have read wrongly (a chain made or
+  changed in a `switch`, `try` or loop; the negation of a chain held before an `if` unless the assignment is directly in
+  that `if`'s arm and not behind an `elseif`). A route read once without the conflict has none, and a conflict whose two
+  conditions are on one line is skipped.
 - One problem per cause: routes of one file under one pair of `if` lines are one problem, with the count; a definition
   read under several prefixes or domains counts once. It names the route file and the first route, both `if` lines,
   and points the fix at the second one.
