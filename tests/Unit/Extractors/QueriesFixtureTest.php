@@ -1,0 +1,105 @@
+<?php
+
+use Mapit\Graph\Graph;
+use Mapit\Scanner;
+use Mapit\Tests\Support\ExpectedGraph;
+
+const QUERIES_SCAN_FIXTURE = __DIR__.'/../../Fixtures/apps/queries';
+
+function scanQueries(): Graph
+{
+    static $graph = null;
+
+    return $graph ??= Scanner::staticOnly()->scan(QUERIES_SCAN_FIXTURE)->graph;
+}
+
+/**
+ * The rows of EXPECTED.md that are read so far: query builder calls on a literal table name.
+ * Constants and raw SQL are expected too and are not built yet.
+ *
+ * @return list<string> `id confidence operation via table_via role file:line`
+ */
+function expectedQueryEdges(string $type): array
+{
+    $rows = [];
+    foreach (ExpectedGraph::fromFile(QUERIES_SCAN_FIXTURE.'/EXPECTED.md')->rows($type) as $row) {
+        if ($row[3] === 'query-builder' && $row[4] === 'literal') {
+            $rows[] = implode(' ', $row);
+        }
+    }
+    sort($rows);
+
+    return $rows;
+}
+
+/** @return list<string> */
+function actualQueryEdges(string $type): array
+{
+    $rows = [];
+    foreach (scanQueries()->edges() as $edge) {
+        if ($edge->type->value !== $type || ! str_starts_with($edge->to, 'table:')) {
+            continue;
+        }
+        $rows[] = implode(' ', [
+            $edge->id(), $edge->confidence->value, $edge->meta['operation'] ?? '-', $edge->meta['via'] ?? '-',
+            $edge->meta['table_via'] ?? '-', $edge->meta['role'] ?? '-', "{$edge->evidence[0]->file}:{$edge->evidence[0]->line}",
+        ]);
+    }
+    sort($rows);
+
+    return $rows;
+}
+
+/** Exact equality, so every "must NOT be emitted" edge would show up as extra. */
+it('emits exactly the expected query builder edges on literal tables', function (string $type, int $count) {
+    $expected = expectedQueryEdges($type);
+    expect($expected)->toHaveCount($count);
+
+    $report = ExpectedGraph::diff($type, $expected, actualQueryEdges($type));
+    expect($report)->toBe('', "\n".$report);
+})->with([['writes', 5], ['reads', 10]]);
+
+it('emits exactly the expected calls, and no service for the connection', function () {
+    $expected = array_map(
+        static fn (array $row): string => "{$row[0]} {$row[1]} {$row[2]}",
+        ExpectedGraph::fromFile(QUERIES_SCAN_FIXTURE.'/EXPECTED.md')->rows('calls'),
+    );
+    $actual = [];
+    foreach (scanQueries()->edges() as $edge) {
+        if ($edge->type->value === 'calls') {
+            $actual[] = "{$edge->id()} {$edge->confidence->value} {$edge->evidence[0]->file}:{$edge->evidence[0]->line}";
+        }
+    }
+    sort($expected);
+    sort($actual);
+
+    $report = ExpectedGraph::diff('calls', $expected, $actual);
+    expect($report)->toBe('', "\n".$report)
+        ->and(scanQueries()->node('service:Illuminate\Database\ConnectionInterface'))->toBeNull();
+});
+
+it('gives each table one node, defined by its migration when it has one', function () {
+    $actual = [];
+    foreach (scanQueries()->nodes() as $node) {
+        if ($node->type->value === 'table') {
+            $actual[$node->id] = $node->file === null ? null : "{$node->file}:{$node->line}";
+        }
+    }
+    ksort($actual);
+
+    expect($actual)->toBe([
+        'table:order_archive' => null,
+        'table:order_notes' => 'database/migrations/2026_01_01_000002_create_order_notes_table.php:11',
+        'table:orders' => 'database/migrations/2026_01_01_000001_create_orders_table.php:11',
+        'table:reporting.order_stats' => null,
+    ]);
+});
+
+it('draws nothing from the service whose queries cannot be read', function () {
+    $from = array_filter(
+        scanQueries()->edges(),
+        static fn ($edge): bool => $edge->from === 'service:App\Services\OrderNoteExports',
+    );
+
+    expect($from)->toBe([]);
+});
