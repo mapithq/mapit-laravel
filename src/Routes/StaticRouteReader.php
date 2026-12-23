@@ -107,6 +107,9 @@ final class StaticRouteReader
     /** @var int how many statements deep (if, foreach, ...) the walk is, in the current scope */
     private int $branch = 0;
 
+    /** How many statements that hold the one being read but set no condition (`switch`, `try`, ...) are open, in the current scope. */
+    private int $blocks = 0;
+
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
 
@@ -531,6 +534,7 @@ final class StaticRouteReader
                 $this->branch--;
             } elseif ($stmt instanceof Stmt) {
                 $this->branch++;
+                $this->blocks++;
                 foreach ($stmt->getSubNodeNames() as $name) {
                     $value = $stmt->{$name};
                     if (is_array($value)) {
@@ -539,6 +543,7 @@ final class StaticRouteReader
                         $this->walk([$value], $file, $ctx);
                     }
                 }
+                $this->blocks--;
                 $this->branch--;
             }
         }
@@ -677,10 +682,10 @@ final class StaticRouteReader
     /** Runs a walk with its own variables: a method, a file or a callback does not see the caller's. */
     private function scoped(callable $walk): void
     {
-        [$variables, $branch] = [$this->variables, $this->branch];
-        [$this->variables, $this->branch] = [[], 0];
+        [$variables, $branch, $blocks] = [$this->variables, $this->branch, $this->blocks];
+        [$this->variables, $this->branch, $this->blocks] = [[], 0, 0];
         $walk();
-        [$this->variables, $this->branch] = [$variables, $branch];
+        [$this->variables, $this->branch, $this->blocks] = [$variables, $branch, $blocks];
     }
 
     /** @param  array<string, mixed>  $ctx */
@@ -849,7 +854,7 @@ final class StaticRouteReader
             return $held;
         }
         foreach ($held as $i => $start) {
-            if ($start['conds'] === []) {
+            if ($start['conds'] === [] || $this->madeBeforeThisIf($start['conds'], $ctx['conds'])) {
                 $held[$i]['conds'] = $ctx['conds'];
                 $last = array_key_last($ctx['conds']);
                 $loop = $ctx['conds'][$last]['branch'] === 'loop';
@@ -864,6 +869,31 @@ final class StaticRouteReader
         }
 
         return $held;
+    }
+
+    /**
+     * A chain made under the outer conditions only (`$held`), and the assignment sits directly in the arm of the one
+     * condition that follows them (an `if` or an `else`, not an `elseif`): the chain runs when that condition is false, so the negation is right. Under
+     * two or more further conditions, or inside a `switch` or `try` in the arm, it is not, and the chain stays as it was.
+     *
+     * @param  list<array<string, mixed>>  $held
+     * @param  list<array<string, mixed>>  $conds
+     */
+    private function madeBeforeThisIf(array $held, array $conds): bool
+    {
+        // An `elseif` arm is no negation of its own condition alone: the chain also runs when an earlier arm was taken.
+        if ($this->blocks !== 0 || count($conds) !== count($held) + 1 || $conds[array_key_last($conds)]['branch'] === 'elseif') {
+            return false;
+        }
+        foreach ($held as $i => $entry) {
+            foreach (['file', 'line', 'branch', 'text'] as $key) {
+                if (($conds[$i][$key] ?? null) !== $entry[$key]) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /** @return list<array{name: string, args: list<Arg>, line: int}>|null root call first */

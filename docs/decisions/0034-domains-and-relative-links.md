@@ -218,6 +218,15 @@ it runs whatever the condition says; so is one read under every arm of one `if` 
 arm missing is not, nothing may run). The ternary form `cond ? $this->mapA() : $this->mapB()` is read on both
 sides, which it was not before. In runtime mode a booted route that matches a static route by id carries the same meta. Route ids do not change and `schema_version` stays 1.
 
+A chain a variable held before an `if` assigned it again is read under the outer conditions it was made under and the
+negation of the `if`: `config('a') && ! (config('b'))`. A mapper called under `if (x())` that holds a chain and assigns
+it again under `if (x())` gives `x() && ! (x())`; before, a chain that already had outer conditions lost the negation and
+was recorded as `x()` alone. The negation is written only when the assignment is directly in the arm of the one
+condition that follows the outer ones; deeper (inside a further `if`, a `switch` or a `try` in the arm) the chain
+keeps the conditions it had, because the negation of the last one is then not what decides it. No route is dropped:
+the map shows the code as it is, so a route whose conditions hold a term and its negation (`x() && ! (x())`) is still
+listed, with the condition it was read under (known issue R21).
+
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
 line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so

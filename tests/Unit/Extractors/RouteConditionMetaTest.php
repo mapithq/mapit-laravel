@@ -528,3 +528,196 @@ it('writes a chain held before a loop as after-loop, not as the negation of a lo
     expect($plain['branch'])->toBe('after-loop')->and($plain['condition'])->toBe("foreach (['en'] as ...)")
         ->and($graph->node('route:GET:/loop/p')->meta['branch'])->toBe('loop');
 });
+
+/** A provider whose routes closure calls `$this->mapShopRoutes()` under `$outer`; the mapper body is `$mapper`. */
+function conditionMapperProvider(string $outer, string $mapper): string
+{
+    return <<<PHP
+    <?php
+
+    namespace App\Providers;
+
+    use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+    use Illuminate\Support\Facades\Route;
+
+    class RouteServiceProvider extends ServiceProvider
+    {
+        public function boot(): void
+        {
+            \$this->routes(function () {
+                if ({$outer}) {
+                    \$this->mapShopRoutes();
+                }
+            });
+        }
+
+        protected function mapShopRoutes(): void
+        {
+    {$mapper}
+        }
+    }
+    PHP;
+}
+
+/** @return array<string, array{0: ?string, 1: ?string}> id => [condition, branch] */
+function conditionOf(Graph $graph): array
+{
+    $out = [];
+    foreach (conditionRouteIds($graph) as $id) {
+        $meta = $graph->node($id)->meta;
+        $out[$id] = [$meta['condition'] ?? null, $meta['branch'] ?? null];
+    }
+
+    return $out;
+}
+
+it('states the negation of an inner condition for a chain held under an outer one, and lists every route', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider('shop_enabled()', <<<'PHP'
+                $r = Route::middleware('web')->prefix('shop');
+                if (shop_enabled()) {
+                    $r = Route::domain('shop.test')->prefix('s');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The prefix-only chain runs when the inner condition is false, with the outer one true. That the two cannot
+    // both hold is not decided: the map shows the code as it is, so the route stays.
+    expect(conditionOf($graph))->toBe([
+        'route:GET:/shop/x' => ['shop_enabled() && ! (shop_enabled())', 'after-if'],
+        'route:GET:shop.test/s/x' => ['shop_enabled() && shop_enabled()', 'if'],
+    ]);
+});
+
+it('writes the chain held under an outer condition as the outer condition and the negated inner one', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionOf($graph))->toBe([
+        'route:GET:/p/x' => ["config('a') && ! (config('b'))", 'after-if'],
+        'route:GET:/q/x' => ["config('a') && config('b')", 'if'],
+    ]);
+});
+
+it('keeps the condition main records when the assignment is not directly in the arm of the last condition', function (string $assign) {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<PHP
+                \$r = Route::prefix('p');
+                if (config('b')) {
+        {$assign}
+                }
+                \$r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The chain before the `if` runs when `b` is false, or when the inner statement is not reached: no negation is claimed.
+    $conditions = conditionOf($graph);
+    expect(array_keys($conditions))->toBe(['route:GET:/p/x', 'route:GET:/q/x'])
+        ->and($conditions['route:GET:/p/x'])->toBe(["config('a')", 'if']);
+})->with([
+    'inside a further if' => ["        if (config('c')) {\n            \$r = Route::prefix('q');\n        }"],
+    'inside a switch' => ["        switch (\$mode) {\n            case 1:\n                \$r = Route::prefix('q');\n        }"],
+    'inside a try' => ["        try {\n            \$r = Route::prefix('q');\n        } catch (\\Throwable \$e) {\n        }"],
+    'inside a switch that holds an if' => ["        switch (\$mode) {\n            case 1:\n                if (config('c')) {\n                    \$r = Route::prefix('q');\n                }\n        }"],
+]);
+
+it('lists both sides of a condition that is repeated, and the else arm of an if that reassigned a variable', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) {
+                    if (config('a')) {
+                        Route::prefix('one')->group(base_path('routes/shop.php'));
+                    } else {
+                        Route::prefix('two')->group(base_path('routes/shop.php'));
+                    }
+                }
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    $r = Route::prefix('q');
+                    $r->group(base_path('routes/a.php'));
+                } else {
+                    $r->group(base_path('routes/b.php'));
+                }
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+        'routes/b.php' => conditionRouteFile("Route::view('/b', 'b');"),
+    ]);
+
+    // `two` needs `config('a') && ! (config('a'))`: still listed, with the condition it was read under.
+    expect(conditionOf($graph)['route:GET:/two/x'])->toBe(["config('a') && ! (config('a'))", 'else'])
+        ->and(array_keys(conditionOf($graph)))->toContain('route:GET:/one/x', 'route:GET:/p/b', 'route:GET:/q/a');
+});
+
+it('keeps a chain held under another condition when an if on the same line assigns the variable again', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) { $r = Route::prefix('p'); } if (config('b')) { if (config('c')) { $r = Route::prefix('q'); } }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // Same file, line and branch, another condition: the chain of the first `if` is not the one held before the second.
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a')", 'if']);
+});
+
+it('keeps the chain held under an outer condition when the inner condition has the same line and branch but another text', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) { $r = Route::prefix('q'); }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a') && ! (config('b'))", 'after-if']);
+});
+
+it('does not negate the condition of an elseif arm for the chain held before the if', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    Route::view('/b', 'b');
+                } elseif (config('c')) {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` also runs when `b` and `c` are both true, so `! (c)` would be wrong: it keeps what main records.
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a')", 'if'])
+        ->and(conditionOf($graph)['route:GET:/q/x'])->toBe(["config('a') && config('c')", 'elseif']);
+});
+
+it('negates the condition of an else arm for the chain held before the if', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    Route::view('/b', 'b');
+                } else {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a') && config('b')", 'after-if']);
+});
