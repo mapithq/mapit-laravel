@@ -685,3 +685,39 @@ it('keeps the chain held under an outer condition when the inner condition has t
 
     expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a') && ! (config('b'))", 'after-if']);
 });
+
+it('does not negate the condition of an elseif arm for the chain held before the if', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    Route::view('/b', 'b');
+                } elseif (config('c')) {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `p` also runs when `b` and `c` are both true, so `! (c)` would be wrong: it keeps what main records.
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a')", 'if'])
+        ->and(conditionOf($graph)['route:GET:/q/x'])->toBe(["config('a') && config('c')", 'elseif']);
+});
+
+it('negates the condition of an else arm for the chain held before the if', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('a')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('b')) {
+                    Route::view('/b', 'b');
+                } else {
+                    $r = Route::prefix('q');
+                }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a') && config('b')", 'after-if']);
+});

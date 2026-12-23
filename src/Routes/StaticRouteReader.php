@@ -873,7 +873,7 @@ final class StaticRouteReader
 
     /**
      * A chain made under the outer conditions only (`$held`), and the assignment sits directly in the arm of the one
-     * condition that follows them: the chain runs when that condition is false, so the negation is right. Under
+     * condition that follows them (an `if` or an `else`, not an `elseif`): the chain runs when that condition is false, so the negation is right. Under
      * two or more further conditions, or inside a `switch` or `try` in the arm, it is not, and the chain stays as it was.
      *
      * @param  list<array<string, mixed>>  $held
@@ -881,7 +881,8 @@ final class StaticRouteReader
      */
     private function madeBeforeThisIf(array $held, array $conds): bool
     {
-        if ($this->blocks !== 0 || count($conds) !== count($held) + 1) {
+        // An `elseif` arm is no negation of its own condition alone: the chain also runs when an earlier arm was taken.
+        if ($this->blocks !== 0 || count($conds) !== count($held) + 1 || $conds[array_key_last($conds)]['branch'] === 'elseif') {
             return false;
         }
         foreach ($held as $i => $entry) {

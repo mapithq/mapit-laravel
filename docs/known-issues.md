@@ -38,12 +38,12 @@ S under a day, M a few days, L a week or more.
 |---|---|---|---|---|
 | I2 | A route name built at run time (`route(name)`, `route(`${x}.show`)`), an action called through a variable, and a Wayfinder import from a barrel file stay dynamic: the element has no edge. | `route(name)` | v0.2 | M |
 | I3 | A page name that is not a literal gives no page. | `Inertia::render($component)`, `Route::inertia('/x', config('app.page'))` | — | S |
-| I4 | `Inertia::share()` in a service provider is not read, and neither is a `share()` that returns a variable or calls a helper. | `Inertia::share('flash', ...)` | — |
-| I5 | `Inertia::location()` with a URL string, and `redirect()->away()`, are not followed. | `Inertia::location('/orders')` | — |
-| I6 | `Inertia::render()` reached through a typed `ResponseFactory` or `app(ResponseFactory::class)` is not read. | `$factory->render('Home')` | — |
+| I4 | `Inertia::share()` in a service provider is not read, and neither is a `share()` that returns a variable or calls a helper. | `Inertia::share('flash', ...)` | v0.2 | S |
+| I5 | `Inertia::location()` with a URL string, and `redirect()->away()`, are not followed. | `Inertia::location('/orders')` | v0.2 | S |
+| I6 | `Inertia::render()` reached through a typed `ResponseFactory` or `app(ResponseFactory::class)` is not read. | `$factory->render('Home')` | v0.2 | S |
 | I7 | An alias built by a function, a variable or a `tsconfig` `extends` is not read, and a page resolver that is a hand-written map is not understood (the `Pages` convention is tried instead). | `resolve: (name) => pages[name]` | v0.2 | M |
-| I8 | A page file that no route or controller renders is not listed. | `resources/js/Pages/Old.vue` | — |
-| I9 | `files_scanned` does not count `resources/js`. | — | — |
+| I8 | A page file that no route or controller renders is not listed. | `resources/js/Pages/Old.vue` | v0.2 | S |
+| I9 | `files_scanned` does not count `resources/js`. | — | v0.2 | S |
 | I10 | A page rendered by a closure a package calls has no routed action, so no `renders` edge (see also C6). | `Fortify::loginView(fn () => Inertia::render('Login'))` | v0.2 | M |
 
 ## Migrations and models
@@ -113,17 +113,17 @@ S under a day, M a few days, L a week or more.
 | V1 | `index.html` contains the app's absolute path, for the "open in editor" links (ADR 0013). A future "shareable report" mode must strip it, and review source snippets and other app details, before a file is meant to leave the machine. | any `index.html` | v0.2 (shareable report) |
 | I11 | A Vue element whose props are spread, whose tag is dynamic or whose handler is passed through `v-bind` is skipped. | `<component :is="Link">`, `<Link v-bind="props">` | v0.2 | M |
 | I12 | `form.submit(method, url)`, a `useForm` form held in a store, and `this.$inertia.form()` are not followed; neither is a handler imported from another module. | `import { save } from './save'` | v0.2 | M |
-| I13 | `<Link>` inside a loop over a literal array is one element, not one per item. | `v-for="item in [a, b]"` | — |
+| I13 | `<Link>` inside a loop over a literal array is one element, not one per item. | `v-for="item in [a, b]"` | v0.2 | S |
 | I14 | `authorized_by` is only read for a `share()` key set to `can('ability', Model::class)` and used as `$page.props.<path>` in `v-if`. A `can` object built in a helper, or a check on `$page.props.user.role`, is only `meta.visible_if`. | `v-if="$page.props.auth.is_admin"` | v0.2 | M |
 | I15 | The Node parser path of ADR 0026 is not built; a page read only by the PHP scanner says `meta.scan = php`. | — | if JSX or Svelte need it | L |
 | I16 | React: JSX is found by its tags, not parsed. A `<` in a string or comment of the script can look like a tag, and a condition is only read when it is the `{cond && (` or `{cond ? (` right before the element; an `if` that returns early, or `cond && <Link/>` without braces, is not. | `if (!user) return null` | v0.2 | M |
-| I17 | React: a verb renamed out of `useForm` (`const { post: save }`), a form passed in as a prop, and handlers made with `useCallback` are not followed. | `const { post: save } = useForm()` | — |
+| I17 | React: a verb renamed out of `useForm` (`const { post: save }`), a form passed in as a prop, and handlers made with `useCallback` are not followed. | `const { post: save } = useForm()` | v0.2 | S |
 | I18 | The React reader has only been measured on its fixture and unit tests: no real React app was available to count against a parser. | — | when one is | S |
 | I19 | Svelte: `{#if}` conditions are read, but `{#each}` bodies are one element per tag, `{:else if}` does not negate the branches before it, and a `{#snippet}` or `{@render}` child is not followed. | `{#snippet row()}<Link href="/x"/>{/snippet}` | v0.2 | M |
-| I20 | Svelte: `use:inertia` options held in a variable, a `<Link {...props}>` spread, and `form` stores passed to a child component are not followed. | `use:inertia={options}` | — |
+| I20 | Svelte: `use:inertia` options held in a variable, a `<Link {...props}>` spread, and `form` stores passed to a child component are not followed. | `use:inertia={options}` | v0.2 | S |
 | I21 | The Svelte reader has only been measured on its fixture and unit tests, as React was (I18). | — | when an app is at hand | S |
-| I22 | A Wayfinder action whose method the code does not state (`router.visit(store())`, `<Form {...store.form()}>`) takes the verb of the context, marked `meta.method_guessed`; the route's own method wins only when the resolver finds one. | `router.visit(store())` | — |
+| I22 | A Wayfinder action whose method the code does not state (`router.visit(store())`, `<Form {...store.form()}>`) takes the verb of the context, marked `meta.method_guessed`; the route's own method wins only when the resolver finds one. | `router.visit(store())` | v0.2 | S |
 | I23 | Components outside `resources/js` (a package, a `Modules/` folder) and dynamic tags (`<component :is>`, `React.createElement(x)`) are not followed; neither is a layout set once in `createInertiaApp`. | `<component :is="view">` | v0.2 | M |
-| I24 | A script route name is matched by the end of the name (`name-suffix`, inferred) when nothing matches it whole; it is skipped when two routes end with it. | `route('orders.index')` with `web.orders.index` | — |
-| I25 | A script route name is looked up in an alias map found in `app/` (a literal array of short names to route names, `resolved_by = alias`, inferred); a map built at run time or kept in config is not read. | `'start' => 'welcome'` in `ShopRoutes` | — |
-| I26 | Labels are translated from language files only: text kept in a database or fetched at run time and `:placeholders` are shown as written, and a locale is chosen once per scan (the app default, then `en`), so a plural form follows that locale's rule. A label that is one translation call is translated, JSON keys and `trans_choice` included (ADR 0035); text around a call (`Delete {{ __('k') }}`), several calls in one label, a call wrapped in another function (`e(__('k'))`) and an app helper (`translate('k')`) are not. | `{{ __('Welcome back, :name') }}` | — |
+| I24 | A script route name is matched by the end of the name (`name-suffix`, inferred) when nothing matches it whole; it is skipped when two routes end with it. | `route('orders.index')` with `web.orders.index` | v0.2 | S |
+| I25 | A script route name is looked up in an alias map found in `app/` (a literal array of short names to route names, `resolved_by = alias`, inferred); a map built at run time or kept in config is not read. | `'start' => 'welcome'` in `ShopRoutes` | v0.2 | S |
+| I26 | Labels are translated from language files only: text kept in a database or fetched at run time and `:placeholders` are shown as written, and a locale is chosen once per scan (the app default, then `en`), so a plural form follows that locale's rule. A label that is one translation call is translated, JSON keys and `trans_choice` included (ADR 0035); text around a call (`Delete {{ __('k') }}`), several calls in one label, a call wrapped in another function (`e(__('k'))`) and an app helper (`translate('k')`) are not. | `{{ __('Welcome back, :name') }}` | v0.2 | S |
