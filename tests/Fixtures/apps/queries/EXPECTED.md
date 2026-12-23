@@ -8,9 +8,9 @@ facade, an injected connection, the query builder and raw SQL. It is the contrac
 this folder. `file:line` references are checked by `tests/Unit/Fixtures/QueriesFixtureTest.php`: if you edit
 the fixture, update the lines here in the same change.
 
-**Not produced yet.** The ADR is implemented in later pull requests. Until then a scan of this folder has the
-routes, the chain of calls, events and jobs, and none of the query edges, unresolved queries or doctor
-results below.
+**Partly produced.** A scan has the calls and the edges whose `via` is `query-builder` and whose `table_via` is
+`literal` (`tests/Unit/Extractors/QueriesFixtureTest.php`). The rows with a `constant` or `raw-sql`, the unresolved
+queries and the doctor and impact results are expected and come in later pull requests.
 
 Scope: the `table` nodes, every `reads` and `writes` edge from an actor to a table, the unresolved queries,
 and the `calls` edges that reach them. Routes, pages, elements and model edges are left to the extractors

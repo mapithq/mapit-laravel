@@ -1,7 +1,23 @@
 # 0038. Queries that bypass Eloquent models
 
-Status: accepted. This record and the [`queries` fixture](../../tests/Fixtures/apps/queries/EXPECTED.md) come first;
-the code follows in later pull requests. Until then a scan is unchanged.
+Status: accepted. This record and the [`queries` fixture](../../tests/Fixtures/apps/queries/EXPECTED.md) came first;
+the code follows in several pull requests.
+
+**Built:** query builder calls on a literal table name, through the facade or an injected connection, with
+`DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries.
+**Not built yet:** class constants, unresolved entries (a table that is not a literal gives no edge and no entry),
+raw SQL, the doctor and impact changes, and the viewer.
+
+Choices made while building, where this record did not say:
+
+- `updateFrom` (PostgreSQL) writes with `operation: update`.
+- A `schema.table` literal gives no edge: its id would read as a table of another connection.
+- `toSql()`, `toRawSql()`, `dd()`, `raw()`, `getBindings()` and the other getters run nothing and give no edge.
+- A builder that is neither run nor returned (only held, or handed to other code) gives no edge.
+- With no `table()`, a chain that writes draws nothing for its `from()`: it is not a read.
+- A join or subquery of a returned builder is `inferred`, with `operation: select`.
+- A subquery is read where its outer query is built by the query builder. One given to an Eloquent builder
+  (`Order::whereIn('id', DB::table(...))`) is not read yet.
 
 ## Context
 

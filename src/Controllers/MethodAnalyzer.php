@@ -16,6 +16,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
+use WeakMap;
 
 /**
  * Walks one method or closure body in source order and states what it does. Types are
@@ -24,7 +25,10 @@ use PhpParser\Node\Stmt;
  * walked as part of the calling method.
  *
  * A type is `['class' => FQCN, 'via' => how it got there]`; an HTTP client also keeps its
- * `base` URL expression and a filesystem its `disk`.
+ * `base` URL expression and a filesystem its `disk`. A database connection keeps its
+ * `connection` name, and a query builder the `query` it has built so far (ADR 0038):
+ * `table` (null when unknown), `connection`, `method` and `line` (the first call after
+ * `table()`), `reads` (joins and subqueries) and `nested` (a closure's parameter).
  */
 final class MethodAnalyzer
 {
@@ -70,6 +74,24 @@ final class MethodAnalyzer
     /** @var array<string, true> client factories being typed, against recursion */
     private array $returning = [];
 
+    /** @var WeakMap<Expr, 'returned'|'subquery'> what becomes of a query written here */
+    private WeakMap $fates;
+
+    /** @var WeakMap<Expr, array<string, mixed>> the builder type of a query chain that was not run */
+    private WeakMap $builders;
+
+    /** @var WeakMap<Node\Arg, true> arguments of builder methods, walked with their query */
+    private WeakMap $walked;
+
+    /** @var list<array<string, mixed>>|null reads of the inner queries of the builder argument being walked */
+    private ?array $inner = null;
+
+    /** Directly inside a closure given to a builder method: what it returns is part of that query. */
+    private bool $inSubquery = false;
+
+    /** The expression `chain()` is reading. */
+    private ?Expr $current = null;
+
     private string $class = '';
 
     private string $file = '';
@@ -82,7 +104,11 @@ final class MethodAnalyzer
         private readonly bool $inertia = false,
         /** The app's own functions that end in `view()` (ADR 0037). */
         private readonly ?ViewHelpers $viewHelpers = null,
-    ) {}
+    ) {
+        $this->fates = new WeakMap;
+        $this->builders = new WeakMap;
+        $this->walked = new WeakMap;
+    }
 
     /** @return list<Finding> empty when the app does not declare the method */
     public function method(string $class, string $method): array
@@ -96,7 +122,7 @@ final class MethodAnalyzer
         $this->helpers[strtolower($method)] = true;
         $this->body($found['node']);
 
-        return $this->findings;
+        return $this->certainFirst($this->findings);
     }
 
     /** @return list<Finding> */
@@ -107,7 +133,7 @@ final class MethodAnalyzer
         $this->properties = $class === '' ? [] : $this->propertiesOf($class);
         $this->body($closure);
 
-        return $this->findings;
+        return $this->certainFirst($this->findings);
     }
 
     /** @return array{file: string, node: Stmt\ClassMethod}|null the method, own, from a trait or inherited */
@@ -143,11 +169,17 @@ final class MethodAnalyzer
     {
         $this->findings = [];
         $this->locals = $this->properties = $this->helpers = $this->values = [];
+        $this->fates = new WeakMap;
+        $this->builders = new WeakMap;
+        $this->walked = new WeakMap;
+        $this->inner = $this->current = null;
+        $this->inSubquery = false;
         $this->class = $class;
         $this->file = $file;
     }
 
-    private function body(FunctionLike $function): void
+    /** @param  array<string, array<string, mixed>>  $given  types the caller knows for parameters */
+    private function body(FunctionLike $function, array $given = []): void
     {
         foreach ($function->getParams() as $param) {
             $name = $param->var instanceof Expr\Variable && is_string($param->var->name) ? $param->var->name : null;
@@ -161,6 +193,7 @@ final class MethodAnalyzer
             }
             $this->locals[$name] = ['class' => $type, 'via' => 'method-injection'];
         }
+        $this->locals = $given + $this->locals;
         foreach ($function->getStmts() ?? [] as $stmt) {
             $this->walk($stmt);
         }
@@ -172,11 +205,15 @@ final class MethodAnalyzer
             return; // an anonymous class is not part of this method
         }
         if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
-            $outer = $this->locals;
+            [$outer, $inSubquery] = [$this->locals, $this->inSubquery];
+            $this->inSubquery = false;
             $this->body($node);
-            $this->locals = $outer;
+            [$this->locals, $this->inSubquery] = [$outer, $inSubquery];
 
             return;
+        }
+        if ($node instanceof Stmt\Return_ && $node->expr !== null) {
+            $this->returns($node->expr);
         }
         if ($node instanceof Expr\Assign && $node->var instanceof Expr\Variable && is_string($node->var->name)) {
             $this->walk($node->expr);
@@ -198,13 +235,16 @@ final class MethodAnalyzer
         if ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall
             || $node instanceof Expr\StaticCall || $node instanceof Expr\FuncCall) {
             [$root, $calls] = $this->flatten($node);
+            $this->current = $node;
             $this->chain($root, $calls);
             if ($root instanceof Expr) {
                 $this->children($root);
             }
             foreach ($calls as $call) {
                 foreach ($call['args'] as $arg) {
-                    $this->walk($arg);
+                    if (! isset($this->walked[$arg])) {
+                        $this->walk($arg);
+                    }
                 }
             }
 
@@ -358,6 +398,12 @@ final class MethodAnalyzer
 
         $facade = str_starts_with($class, self::FACADES) ? substr($class, strlen(self::FACADES)) : $class;
         switch ($facade) {
+            case 'DB':
+                if ($this->isDatabaseFacade($class)) {
+                    $this->databaseChain($calls, null);
+                }
+
+                return;
             case 'Http':
                 $this->http($calls);
 
@@ -483,7 +529,11 @@ final class MethodAnalyzer
 
     private function instanceChain(array $type, array $calls): void
     {
-        if (in_array($type['class'], self::HTTP_CLIENTS, true)) {
+        if (isset($type['query'])) {
+            $this->builderChain($type['query'], $calls);
+        } elseif (in_array($type['class'], DbQueries::CONNECTIONS, true)) {
+            $this->databaseChain($calls, array_key_exists('connection', $type) ? $type['connection'] : null);
+        } elseif (in_array($type['class'], self::HTTP_CLIENTS, true)) {
             $this->http($calls, $type['base'] ?? null);
         } elseif (SdkRegistry::isGuzzle($type['class'])) {
             $this->guzzle($calls[0], $type['base'] ?? null);
@@ -498,6 +548,259 @@ final class MethodAnalyzer
         } else {
             $this->call($type, $calls[0]);
         }
+    }
+
+    /** The facade or its global alias: an app may have its own class of that name. */
+    private function isDatabaseFacade(string $class): bool
+    {
+        return $class === DbQueries::FACADE || ($class === 'DB' && $this->locator->declaration($class) === null);
+    }
+
+    /**
+     * A chain on the `DB` facade or a connection. `false` is a connection name that cannot be
+     * read: its tables get no id, so no edge.
+     */
+    private function databaseChain(array $calls, string|false|null $connection): void
+    {
+        [$connection, $calls] = $this->onConnection($connection, $calls);
+        $start = strtolower((string) ($calls[0]['name'] ?? ''));
+        if ($start !== 'table' && $start !== 'query') {
+            return;
+        }
+        $expr = $this->current;
+        $query = ['connection' => $connection, 'table' => null, 'method' => null, 'line' => $calls[0]['line'], 'reads' => [], 'nested' => false];
+        if ($start === 'table') {
+            $table = $calls[0]['args'][0] ?? null;
+            $query['table'] = DbQueries::tableName($table?->value);
+            if ($table !== null) {
+                $query = $this->builderArgs($query, [$table]);
+            }
+        }
+        // Walking a query given to `table()` moved on to that expression.
+        $this->current = $expr;
+        $this->builderChain($query, array_slice($calls, 1));
+    }
+
+    /** @return array{0: string|false|null, 1: list<array<string, mixed>>} the connection named by leading `connection()` calls */
+    private function onConnection(string|false|null $connection, array $calls): array
+    {
+        while (strtolower((string) ($calls[0]['name'] ?? '')) === 'connection') {
+            $name = $calls[0]['args'][0]->value ?? null;
+            $connection = $name === null ? null : ($this->literal($name) ?? false);
+            $calls = array_slice($calls, 1);
+        }
+
+        return [$connection, $calls];
+    }
+
+    /**
+     * Follows a builder to the call that runs it. One that is not run is returned (the caller
+     * runs it), part of another query, or kept: in a variable it can still run later.
+     */
+    private function builderChain(array $query, array $calls): void
+    {
+        $expr = $this->current;
+        $ran = $stopped = false;
+        foreach ($calls as $call) {
+            $name = $call['name'];
+            if ($name === null || DbQueries::stops($name)) {
+                $stopped = true;
+                break;
+            }
+            $operation = DbQueries::operation($name);
+            if (strtolower($name) !== 'clone' && $query['method'] === null) {
+                [$query['method'], $query['line']] = [$name, $call['line']];
+            }
+            if ($operation !== null) {
+                [$edge, $verb] = $operation;
+                // A write takes queries as values; a read's closures get rows, not a builder.
+                if ($edge === EdgeType::Writes) {
+                    $query = $this->builderArgs($query, $call['args']);
+                    $method = $name;
+                    $line = $call['line'];
+                } else {
+                    [$method, $line] = [$query['method'], $query['line']];
+                }
+                $this->runs($query, $edge, $verb, $method, $line);
+                $ran = true;
+                break;
+            }
+            $table = DbQueries::tableName($call['args'][0]->value ?? null);
+            if ($table !== null && (DbQueries::isJoin($name) || strtolower($name) === 'from')) {
+                $role = strtolower($name) === 'from' && $query['nested'] ? 'subquery' : 'join';
+                $query = $this->alsoReads($query, $table, $role, $name, $call['line']);
+            }
+            if (strtolower($name) !== 'afterquery') {
+                $query = $this->builderArgs($query, $call['args']);
+            }
+        }
+
+        // The parameter of a closure adds to the query the closure was given to.
+        if ($query['nested']) {
+            $this->inner = [...($this->inner ?? []), ...$query['reads']];
+
+            return;
+        }
+        if ($ran || $stopped || $expr === null) {
+            return;
+        }
+        $fate = $this->fates[$expr] ?? null;
+        if ($fate !== null) {
+            $this->leaves($query, $fate);
+
+            return;
+        }
+        $type = ['class' => DbQueries::BUILDER, 'via' => 'query-builder', 'query' => $query];
+        $this->builders[$expr] = $type;
+        // `$query->join(...)` as a statement changes the builder it is called on.
+        $root = $this->flatten($expr)[0];
+        if ($root instanceof Expr\Variable && is_string($root->name) && isset($this->locals[$root->name]['query'])) {
+            $this->locals[$root->name] = $type;
+        }
+    }
+
+    /** `return ...`: from a closure given to a builder method it stays part of that query. */
+    private function returns(Expr $expr): void
+    {
+        $fate = $this->inSubquery ? 'subquery' : 'returned';
+        $this->fates[$expr] = $fate;
+        if (($expr instanceof Expr\Variable || $expr instanceof Expr\Clone_)
+            && ($query = $this->typeOf($expr)['query'] ?? null) !== null && ! $query['nested']) {
+            $this->leaves($query, $fate);
+        }
+    }
+
+    /** A builder that is not run here: returned to a caller, or given to another query. */
+    private function leaves(array $query, string $fate): void
+    {
+        if ($fate === 'returned') {
+            $this->runs($query, EdgeType::Reads, 'unknown', $query['method'] ?? 'table', $query['line'], Confidence::Inferred);
+
+            return;
+        }
+        if ($query['table'] !== null) {
+            $query = $this->alsoReads($query, $query['table'], 'subquery', $query['method'] ?? 'table', $query['line'], true);
+        }
+        $this->inner = [...($this->inner ?? []), ...$query['reads']];
+    }
+
+    /**
+     * The arguments of a builder method. A query written there, or in a closure given there, is
+     * walked on its own, and what it reads is read when the outer query runs.
+     *
+     * @param  list<Node\Arg>  $args
+     */
+    private function builderArgs(array $query, array $args): array
+    {
+        $outer = $this->inner;
+        $this->inner = [];
+        foreach ($args as $arg) {
+            $this->walked[$arg] = true;
+            $this->builderValue($query, $arg->value);
+        }
+        $query['reads'] = [...$query['reads'], ...$this->inner];
+        $this->inner = $outer;
+
+        return $query;
+    }
+
+    private function builderValue(array $query, Expr $value): void
+    {
+        if ($value instanceof Expr\Closure || $value instanceof Expr\ArrowFunction) {
+            $param = $value->params[0]->var ?? null;
+            $given = $param instanceof Expr\Variable && is_string($param->name)
+                ? [$param->name => ['class' => DbQueries::BUILDER, 'via' => 'query-builder', 'query' => [
+                    'connection' => $query['connection'], 'table' => null, 'method' => null,
+                    'line' => $value->getStartLine(), 'reads' => [], 'nested' => true,
+                ]]]
+                : [];
+            [$locals, $inSubquery] = [$this->locals, $this->inSubquery];
+            $this->inSubquery = true;
+            $this->body($value, $given);
+            [$this->locals, $this->inSubquery] = [$locals, $inSubquery];
+        } elseif ($value instanceof Expr\Array_) {
+            // `select(['last' => DB::table(...)])`
+            foreach ($value->items as $item) {
+                if ($item->key !== null) {
+                    $this->walk($item->key);
+                }
+                $this->builderValue($query, $item->value);
+            }
+        } elseif (($value instanceof Expr\Variable || $value instanceof Expr\Clone_)
+            && ($held = $this->typeOf($value)['query'] ?? null) !== null) {
+            if (! $held['nested']) {
+                $this->leaves($held, 'subquery');
+            }
+        } else {
+            $this->fates[$value] = 'subquery';
+            $this->walk($value);
+        }
+    }
+
+    /**
+     * A table of an unreadable connection has no id, so it is not kept.
+     *
+     * @param  bool  $first  the query's own table comes before what it joins
+     */
+    private function alsoReads(array $query, string $table, string $role, string $method, int $line, bool $first = false): array
+    {
+        if ($query['connection'] === false) {
+            return $query;
+        }
+        $prefix = $query['connection'] === null ? '' : $query['connection'].'.';
+        $read = ['table' => $prefix.$table, 'role' => $role, 'method' => $method, 'line' => $line, 'file' => $this->file];
+        $query['reads'] = $first ? [$read, ...$query['reads']] : [...$query['reads'], $read];
+
+        return $query;
+    }
+
+    /** The edges of one query: its own table, then what it joins and its subqueries. */
+    private function runs(array $query, EdgeType $edge, string $operation, string $method, int $line, Confidence $confidence = Confidence::Certain): void
+    {
+        $own = null;
+        if ($query['table'] !== null && $query['connection'] !== false) {
+            $own = ($query['connection'] === null ? '' : $query['connection'].'.').$query['table'];
+            $this->queried($edge, $own, $method, $operation, 'target', $this->file, $line, $confidence);
+        }
+        foreach ($query['reads'] as $read) {
+            // With no `table()`, `from()` names what a write changes: not a read, and not a `table()` write.
+            if ($edge === EdgeType::Writes && $query['table'] === null && $read['role'] === 'join' && strcasecmp($read['method'], 'from') === 0) {
+                continue;
+            }
+            // A table joined to itself is one edge, the target's.
+            if ($edge === EdgeType::Reads && $read['table'] === $own && $read['method'] === $method) {
+                continue;
+            }
+            $this->queried(EdgeType::Reads, $read['table'], $read['method'], 'select', $read['role'], $read['file'], $read['line'], $confidence);
+        }
+    }
+
+    private function queried(EdgeType $edge, string $table, string $method, string $operation, string $role, string $file, int $line, Confidence $confidence): void
+    {
+        $this->findings[] = new Finding($edge, "table:{$table}", $table, $file, $line, [
+            'method' => $method, 'operation' => $operation, 'via' => 'query-builder', 'table_via' => 'literal', 'role' => $role,
+        ], $confidence);
+    }
+
+    /**
+     * A builder both returned and run by one method is read for certain: the guess is dropped,
+     * or it would give the merged edge its `unknown` operation.
+     *
+     * @param  list<Finding>  $findings
+     * @return list<Finding>
+     */
+    private function certainFirst(array $findings): array
+    {
+        $key = static fn (Finding $f): string => "{$f->type->value}|{$f->target}|{$f->meta['method']}";
+        $certain = [];
+        foreach ($findings as $finding) {
+            if (isset($finding->meta['operation']) && $finding->confidence === Confidence::Certain) {
+                $certain[$key($finding)] = true;
+            }
+        }
+
+        return array_values(array_filter($findings, static fn (Finding $f): bool => ! isset($f->meta['operation'])
+            || $f->confidence === Confidence::Certain || ! isset($certain[$key($f)])));
     }
 
     private function thisCall(array $call): void
@@ -519,11 +822,13 @@ final class MethodAnalyzer
             return;
         }
         $this->helpers[strtolower($method)] = true;
-        [$locals, $file] = [$this->locals, $this->file];
+        [$locals, $file, $inner, $inSubquery] = [$this->locals, $this->file, $this->inner, $this->inSubquery];
         $this->locals = [];
         $this->file = $found['file'];
+        $this->inner = null;
+        $this->inSubquery = false;
         $this->body($found['node']);
-        [$this->locals, $this->file] = [$locals, $file];
+        [$this->locals, $this->file, $this->inner, $this->inSubquery] = [$locals, $file, $inner, $inSubquery];
     }
 
     private function call(array $type, array $call): void
@@ -902,6 +1207,12 @@ final class MethodAnalyzer
         if ($expr instanceof Expr\New_) {
             return $this->instance($expr);
         }
+        if ($expr instanceof Expr\Clone_) {
+            return $this->typeOf($expr->expr);
+        }
+        if (isset($this->builders[$expr])) {
+            return $this->builders[$expr];
+        }
         if (! $expr instanceof Expr\FuncCall && ! $expr instanceof Expr\StaticCall && ! $expr instanceof Expr\MethodCall) {
             return null;
         }
@@ -917,6 +1228,9 @@ final class MethodAnalyzer
         }
         if (($request = $this->pendingRequest($root, $calls)) !== null) {
             return $request;
+        }
+        if (($connection = $this->connectionType($root, $calls)) !== null) {
+            return $connection;
         }
         $last = (string) end($calls)['name'];
         if ($root instanceof Name && in_array($root->toString(), [self::FACADES.'Storage', 'Storage'], true)) {
@@ -942,6 +1256,19 @@ final class MethodAnalyzer
         }
 
         return null;
+    }
+
+    /** `DB::connection('x')` and `$db->connection('x')`, kept to run queries on later. */
+    private function connectionType(Name|Expr|null $root, array $calls): ?array
+    {
+        $type = $root instanceof Expr ? $this->typeOf($root) : null;
+        $facade = $root instanceof Name && $this->isDatabaseFacade($root->toString());
+        if (! $facade && ! in_array($type['class'] ?? null, DbQueries::CONNECTIONS, true)) {
+            return null;
+        }
+        [$connection, $rest] = $this->onConnection($type['connection'] ?? null, $calls);
+
+        return $rest === [] ? ['class' => DbQueries::CONNECTIONS[0], 'via' => 'connection', 'connection' => $connection] : null;
     }
 
     /** @return array<string, array{class: string, via: string}> typed, promoted and constructor-assigned properties */
@@ -987,6 +1314,18 @@ final class MethodAnalyzer
                 continue;
             }
             $name = $assign->var->name->toString();
+            // `$this->db = $manager->connection('x')`: the declared type does not say which connection.
+            if (in_array($properties[$name]['class'] ?? null, DbQueries::CONNECTIONS, true)
+                && ! ($assign->expr instanceof Expr\Variable && isset($params[$assign->expr->name]))) {
+                [$root, $calls] = $this->flatten($assign->expr);
+                $source = $root instanceof Expr\Variable && is_string($root->name) ? ($params[$root->name] ?? null) : null;
+                $facade = $root instanceof Name && $this->isDatabaseFacade($root->toString());
+                [$connection, $rest] = $this->onConnection(null, $calls);
+                $properties[$name]['connection'] = ($facade || in_array($source, DbQueries::CONNECTIONS, true)) && $rest === []
+                    ? $connection : false;
+
+                continue;
+            }
             if ($assign->expr instanceof Expr\Variable && is_string($assign->expr->name) && isset($params[$assign->expr->name])) {
                 $properties[$name] = ['class' => $params[$assign->expr->name], 'via' => 'constructor-injection'];
             } elseif ($assign->expr instanceof Expr\New_ && $assign->expr->class instanceof Name) {
