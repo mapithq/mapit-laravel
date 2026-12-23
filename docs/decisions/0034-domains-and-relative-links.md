@@ -232,7 +232,8 @@ runs after another arm, so it does not read what that arm assigned. Before, `if 
 else { $r->group(...) }` read the `else` routes under `q` as well, under `a() && ! (a())`, a path no code takes. After the
 `if`, a variable holds what any arm made of it, and a variable no arm touched stays as it was. Where one pass can run an arm
 and a later pass another, or Mapit cannot tell, the arms stay in order as before: inside a loop, in a closure that takes
-a variable by reference inside a loop, and in a whole file, method or closure body that holds a `goto` label, a `static` or
+a variable by reference inside a loop, in a file that `include` or `require` loads (it runs in the scope of the code that
+loads it), and in a whole file, method or closure body that holds a `goto` label, a `static` or
 `global` variable, a reference (`=&`, `&$param`, `use (&$x)`) or a variable variable (found by searching the body,
 nested closures included). Such a scope can still list a route no code path reads; losing a reachable one is the worse
 error. A method called in a loop with none of those has its own variables, so its arms are read apart. Routes that were only reachable through such

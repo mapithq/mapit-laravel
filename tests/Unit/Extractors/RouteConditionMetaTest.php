@@ -1046,3 +1046,55 @@ it('reads the arms apart in a scope with none of those constructs', function () 
 
     expect(array_keys(conditionOf($graph)))->not->toContain('route:GET:/q/a');
 });
+
+/** @param  array<string, string>  $files */
+function includedArmsScan(array $files): array
+{
+    $part = "if (\$i === 1) {\n    \$r = Route::prefix('q');\n} else {\n    \$r->group(base_path('routes/a.php'));\n}";
+
+    return array_keys(conditionOf(conditionScanTemp([
+        ...$files,
+        'routes/part.php' => conditionRouteFile($part),
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ])));
+}
+
+function includedArmsProvider(string $body): string
+{
+    return <<<PHP
+    <?php
+
+    namespace App\Providers;
+
+    use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+    use Illuminate\Support\Facades\Route;
+
+    class RouteServiceProvider extends ServiceProvider
+    {
+        public function boot(): void
+        {
+            \$this->routes(function () {
+                \$r = Route::prefix('p');
+    {$body}
+            });
+        }
+    }
+    PHP;
+}
+
+it('keeps the arms of an if in order in a file that include or require loads', function (array $files) {
+    expect(includedArmsScan($files))->toContain('route:POST:/q/orders/{order}/approve');
+})->with([
+    'require in a loop in the provider' => [[
+        'app/Providers/RouteServiceProvider.php' => includedArmsProvider("        foreach ([1, 2] as \$i) {\n            require base_path('routes/part.php');\n        }"),
+    ]],
+    'include in a loop in the provider' => [[
+        'app/Providers/RouteServiceProvider.php' => includedArmsProvider("        foreach ([1, 2] as \$i) {\n            include base_path('routes/part.php');\n        }"),
+    ]],
+    'the same file required twice' => [[
+        'app/Providers/RouteServiceProvider.php' => includedArmsProvider("        \$i = 1;\n        require base_path('routes/part.php');\n        \$i = 2;\n        require base_path('routes/part.php');"),
+    ]],
+    'routes/web.php requires it in a loop' => [[
+        'routes/web.php' => conditionRouteFile("foreach ([1, 2] as \$i) {\n    require base_path('routes/part.php');\n}"),
+    ]],
+]);

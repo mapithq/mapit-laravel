@@ -511,14 +511,19 @@ final class StaticRouteReader
     // ---------------------------------------------------------------- walking
 
     /** @param  array<string, mixed>  $ctx */
-    private function walkFile(string $file, array $ctx): void
+    private function walkFile(string $file, array $ctx, bool $included = false): void
     {
         if (in_array($file, $this->visiting, true)) {
             return;
         }
         $this->visiting[] = $file;
         $this->filesWalked++;
-        $this->scoped(fn () => $this->walk(PhpParserFactory::parse($this->files->read($file))->stmts, $file, $ctx));
+        // A file that `include` or `require` reads runs in the scope of the code that loads it, which may run it in a loop
+        // or twice with the same variables: its `if` arms stay in order.
+        $this->scoped(function () use ($file, $ctx, $included): void {
+            $this->loops = $included ? 1 : 0;
+            $this->walk(PhpParserFactory::parse($this->files->read($file))->stmts, $file, $ctx);
+        });
         array_pop($this->visiting);
     }
 
@@ -803,7 +808,7 @@ final class StaticRouteReader
     {
         $target = $this->evalPath($path, $file);
         if ($target !== null && in_array($target, $this->files->routes(), true)) {
-            $this->walkFile($target, $ctx);
+            $this->walkFile($target, $ctx, included: true);
         }
     }
 
