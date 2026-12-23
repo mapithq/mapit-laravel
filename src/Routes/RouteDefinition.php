@@ -55,6 +55,15 @@ final readonly class RouteDefinition
         public array $conditions = [],
         /** A static route added to a runtime scan because its file registered no route (the static fallback, ADR 0042). */
         public bool $notRegistered = false,
+        /**
+         * Two of the conditions the route was read under ask the same thing and say opposite answers (`condition`,
+         * `site`, `negation`, `negation_site`). Mapit keeps the route; the doctor says it as a possibility.
+         *
+         * @var array{condition: string, site: array{file: string, line: int}, negation: string, negation_site: array{file: string, line: int}}|null
+         */
+        public ?array $conditionConflict = null,
+        /** The route's chain was made inside a `switch` case or a `try` block, read in order: the conditions are an approximation, so no conflict is reported. */
+        public bool $conditionsApproximate = false,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);
@@ -125,6 +134,12 @@ final readonly class RouteDefinition
     public function withCondition(?string $condition, ?string $branch, ?array $conditionSite, ?string $conditionKind, array $conditions = []): self
     {
         return $this->copy(compact('condition', 'branch', 'conditionSite', 'conditionKind', 'conditions'));
+    }
+
+    /** @param  array{condition: string, site: array{file: string, line: int}, negation: string, negation_site: array{file: string, line: int}}|null  $conflict */
+    public function withConflict(?array $conflict): self
+    {
+        return $this->copy(['conditionConflict' => $conflict]);
     }
 
     /** The same route, marked as loaded only by the run for `$host`. */

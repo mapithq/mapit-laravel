@@ -443,7 +443,10 @@ final class StaticRouteReader
         foreach ($groups as $items) {
             $items = $this->collapse($items);
             $plain = array_values(array_filter($items, static fn (array $item): bool => $item[1] === []));
-            $unique[] = ($plain[0] ?? $items[0])[0];
+            $route = ($plain[0] ?? $items[0])[0];
+            // A conflict is only the route's when every read of it has one: one clean read is a path that registers it.
+            $conflicts = array_map(fn (array $item): ?array => $item[0]->conditionsApproximate ? null : $this->conflictOf($item[1]), $items);
+            $unique[] = in_array(null, $conflicts, true) ? $route : $route->withConflict($this->conflictOf($route->conditions) ?? $conflicts[0]);
         }
 
         return $unique;
@@ -488,6 +491,32 @@ final class StaticRouteReader
         } while ($merged);
 
         return $items;
+    }
+
+    /**
+     * The first two of these conditions, outermost first, that ask the same thing and say opposite answers
+     * (`shop_enabled()` and `! (shop_enabled())`): a route read under both is registered only if the call answers
+     * differently the second time. Mapit reads the code and runs none of it, so this is a possibility.
+     *
+     * @param  list<array<string, mixed>>  $conds
+     * @return array{condition: string, site: array{file: string, line: int}, negation: string, negation_site: array{file: string, line: int}}|null
+     */
+    private function conflictOf(array $conds): ?array
+    {
+        foreach ($conds as $j => $later) {
+            foreach (array_slice($conds, 0, $j) as $earlier) {
+                if (($earlier['key'] ?? null) !== null && $earlier['key'] === ($later['key'] ?? null) && $earlier['neg'] !== $later['neg']) {
+                    return [
+                        'condition' => $earlier['text'],
+                        'site' => ['file' => $earlier['file'], 'line' => $earlier['line']],
+                        'negation' => $later['text'],
+                        'negation_site' => ['file' => $later['file'], 'line' => $later['line']],
+                    ];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -692,10 +721,15 @@ final class StaticRouteReader
         };
     }
 
-    /** @return array{text: string, branch: string, elseifs: int, file: string, line: int, kind: string} */
+    /** @return array{key: ?string, neg: bool, text: string, branch: string, elseifs: int, file: string, line: int, kind: string} */
     private function conditionEntry(Expr $condition, string $branch, string $file, int $line, ?string $text = null, int $elseifs = 0, ?string $chain = null): array
     {
+        // What the condition asks, for one that answers the same each time it is read; a loop header asks nothing.
+        $identity = $branch === 'loop' ? null : ConditionIdentity::of($condition, $file);
+
         return [
+            'key' => $identity['key'] ?? null,
+            'neg' => $identity !== null && $identity['neg'] !== ($branch === 'else'),
             // An `else` is the `if` condition false: written `! (cond)`, so nothing reads it the wrong way round.
             'text' => $text ?? ($branch === 'else' ? $this->negated($this->printed($condition, $file)) : $this->printed($condition, $file)),
             'branch' => $branch,
@@ -940,7 +974,9 @@ final class StaticRouteReader
                 foreach ($resolved[1] as $call) {
                     $start = $this->applyAttribute($start, $call['name'], $call['args'], $file, $call['line']);
                 }
-                $contexts[] = $this->mergeConditions($start, $ctx);
+                $start = $this->mergeConditions($start, $ctx);
+                // Read in order, a `switch` case or a `try` block is not the path the code takes: the chains made there are approximate.
+                $contexts[] = $this->blocks > 0 ? [...$start, 'approximate' => true] : $start;
             }
             $this->variables[$name] = $this->branch > 0 ? [...$this->afterIf($this->variables[$name] ?? [], $ctx), ...$contexts] : $contexts;
         } elseif ($this->branch === 0) {
@@ -971,6 +1007,11 @@ final class StaticRouteReader
                 // A loop header is not a condition: it stays as written.
                 if (! $loop) {
                     $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
+                    $held[$i]['conds'][$last]['neg'] = ! $ctx['conds'][$last]['neg'];
+                    // Behind an `elseif` the chain also runs when an earlier arm was taken, so the negation is only the text's: it says nothing for the conflict.
+                    if ($ctx['conds'][$last]['branch'] === 'elseif' || $ctx['conds'][$last]['elseifs'] > 0) {
+                        $held[$i]['conds'][$last]['key'] = null;
+                    }
                 }
                 // Read after that `if`, not inside its arm: the arm that assigned the variable reads what it assigned.
                 $held[$i]['pending'] = $loop ? null : $this->armKey($ctx['conds'][$last]);
@@ -1532,7 +1573,7 @@ final class StaticRouteReader
             domainSource: $ctx['domain'] === null ? null : $ctx['domainSource'],
             prefixSource: $ctx['prefixSource'],
             uriUnreadable: $ctx['prefixSource'] !== null,
-            condition: $condition, branch: $branch, conditionSite: $site, conditionKind: $kind, definedAt: $this->terminalPos, conditions: $ctx['conds'],
+            condition: $condition, branch: $branch, conditionSite: $site, conditionKind: $kind, definedAt: $this->terminalPos, conditions: $ctx['conds'], conditionsApproximate: $ctx['approximate'] ?? false,
         );
         $this->condsOf[$definition] = $ctx['conds'];
 
