@@ -1,0 +1,94 @@
+# 0038. Queries that bypass Eloquent models
+
+Status: accepted. This record and the [`queries` fixture](../../tests/Fixtures/apps/queries/EXPECTED.md) come first;
+the code follows in later pull requests. Until then a scan is unchanged.
+
+## Context
+
+Mapit reaches a table through a model. A query made with the `DB` facade, an injected connection, the query
+builder or raw SQL is dropped today, so the map says that nothing writes the table:
+
+```php
+DB::table('order_notes')->updateOrInsert(['order_id' => $order->id], ['body' => $request->input('body')]);
+```
+
+`MethodAnalyzer` already walks every method body of actions, services, jobs, listeners and Livewire components,
+and the schema already allows `reads` and `writes` from those actors to a `table`.
+
+## Decision
+
+**What is read.** A query gives a `reads` or `writes` edge from the actor straight to `table:<name>`, with the
+evidence line. Precision comes before recall: a table name that cannot be read for sure gives no edge, only an
+unresolved entry. Nothing is run (ADR 0001).
+
+- The facade is `Illuminate\Support\Facades\DB` or the global `DB` alias. Another class named `DB` is not.
+- An injected `ConnectionInterface`, `Connection`, `DatabaseManager` or `ConnectionResolverInterface` counts as the
+  facade. A `delete()` or `update()` on a variable of unknown type is never a query.
+- A builder kept in a local variable keeps its table: `$query->delete()` writes it. Holding it is not a query.
+- `DB::transaction()` and `DB::afterCommit()` add no edge; the queries in their closures do.
+- `table('order_notes as n')` is `order_notes`.
+- `DB::connection('reporting')->table('order_stats')` is `table:reporting.order_stats`, as `MigrationExtractor`
+  writes it.
+
+**Operation.** `meta.method` is the called method, chosen as for models: the write method, else the first method
+called after `table()`. `meta.operation`:
+
+| Methods | Edge | `operation` |
+|---|---|---|
+| `insert*` | `writes` | `insert` |
+| `update`, `increment*`, `decrement*` | `writes` | `update` |
+| `upsert`, `updateOrInsert` | `writes` | `upsert` |
+| `delete` | `writes` | `delete` |
+| `truncate` | `writes` | `truncate` |
+| reading chains (`get`, `first`, `find`, `value`, `pluck`, `exists`, `count`, `paginate`, ...) | `reads` | `select` |
+| none: the builder is returned without being run | `reads`, `inferred` | `unknown` |
+
+**A returned builder** (for example a repository `query()` method) is an `inferred` `reads` edge with
+`meta.operation: "unknown"`: the caller runs it, and may write with it. With nothing called after `table()`,
+`meta.method` is `table`. The schema has no neutral edge type, and adding one would be a schema change; revisit
+when the schema next changes (owner, 2026-12-14).
+
+**Joins and subqueries.** `join*`, `leftJoin*`, `rightJoin*`, `crossJoin*`, `straightJoin*` (Laravel 13, MySQL) and
+`from()` read their table. A chain that writes still writes only its own `table()`. An inner builder passed to a
+builder method (`whereIn`, `joinSub`, `fromSub`) is walked on its own, and the parameter of a closure passed to a
+builder method (`whereExists`) is a builder, so its `from()` reads. These have `role: join` or `role: subquery`.
+
+**Table names.** A literal string, or a class constant of the app holding one (`self::TABLE`, `static::TABLE`;
+`table_via: constant`). Anything else is unresolved, with a reason: `variable`, `property` (`$this->table`, even with
+a literal default), `config` (`config()` or `env()`) or `expression` (concatenation, a method result such as
+`getTable()`). A connection name that is not a literal gives no edge either: the table id would be a guess.
+
+**Raw SQL** (`DB::select`, `selectOne`, `scalar`, `cursor`, `insert`, `update`, `delete`, `statement`, `unprepared`,
+`affectingStatement`). Only a plain literal holding one statement is read, case-insensitively, comments stripped:
+
+- `SELECT ... FROM t [alias] [, t2] ([LEFT|RIGHT|INNER|CROSS] JOIN t3 ...)*`
+- `INSERT [IGNORE] INTO t`, `REPLACE INTO t`, `UPDATE t SET`, `DELETE FROM t`
+
+An identifier is `[A-Za-z_][A-Za-z0-9_]*`, optionally in backticks, double quotes or brackets. Interpolation, a
+variable, a subquery `(select`, `with`, `union`, a `;` inside the statement, `schema.table` and a multi-table
+`update` or `delete` are unresolved with the reason `raw-sql`. `meta.via` is `raw-sql`; a `JOIN` table has
+`role: join`. The SQL is never copied into `meta`: the evidence snippet is the only copy.
+
+**Unresolved is not a confidence.** `confidence` stays `certain` or `inferred`. An unreadable table is no edge plus
+`meta.unresolved_queries` on the actor and an entry of `kind: query` in `metadata.unresolved` (one per actor and
+reason), as unreadable UI targets do (ADR 0030). Edge and node shapes are in
+[graph-schema.md](../graph-schema.md#queries-that-bypass-models-adr-0038). Only `meta` keys and an unresolved kind
+are added, so `schema_version` stays 1.
+
+**Not read:** `Schema::` calls and migrations (`MigrationExtractor` owns them), DDL in `DB::statement`, `DB::raw()`
+fragments, Eloquent joins (`Order::join()`), and artisan commands (`command` is not an actor yet; a follow-up right
+after this series, owner 2026-12-14).
+
+**Commands.** `mapit:impact` shows the operation. `mapit:doctor` no longer reports `table_without_model` for a table
+that is read or written, and gains `table_without_migration` at `low`: only for a `certain` query-builder or raw SQL
+edge, only when the app has migrations, never for a table with a connection prefix, a vendor table, or when a schema
+dump exists. It is raised to `medium` after one real-app scan shows it stays quiet (owner, 2026-12-15).
+
+## Consequences
+
+- Apps that query without models get more edges. Heavy use of raw queries makes hub table nodes; the viewer already
+  lists more than 40 neighbours instead of drawing them.
+- `DB::connection('mysql')`, where `mysql` is the default, gives `table:mysql.x`, not `table:x`. This matches
+  `MigrationExtractor`; the doctor skips prefixed tables for this reason.
+- The raw SQL grammar is strict: it misses valid SQL rather than name a wrong table.
+- `straightJoin*` does not exist on Laravel 11 and 12, so no version guard is needed.

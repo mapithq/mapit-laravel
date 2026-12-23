@@ -6,6 +6,7 @@ All notable changes to `mapit` will be documented in this file.
 
 ### Added
 - The contract for route origins (where each route was registered), ahead of its code: ADR 0042 (amendment), the new meta, `metadata.route_origins`, `metadata.route_sites` and the `may_be_generated` reason in `docs/graph-schema.md`, and the invented `route-origins` fixture with its `EXPECTED.md`. Docs and tests only; a scan is unchanged and `schema_version` stays 1.
+- The contract for tracking queries that bypass Eloquent models (ADR 0038): `docs/graph-schema.md` describes the `reads` / `writes` edges to a `table` from the `DB` facade, the query builder and raw SQL, and a new `tests/Fixtures/apps/queries` app states what a scan must and must not find. Docs and tests only: a scan is unchanged until the code follows, and `schema_version` stays 1.
 
 ## 0.1.5
 
