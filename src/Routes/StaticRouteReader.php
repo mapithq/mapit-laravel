@@ -110,6 +110,9 @@ final class StaticRouteReader
     /** How many statements that hold the one being read but set no condition (`switch`, `try`, ...) are open, in the current scope. */
     private int $blocks = 0;
 
+    /** How many loops (`foreach`, `for`, `while`, `do`) hold the statement being read, in the current scope. */
+    private int $loops = 0;
+
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
 
@@ -383,8 +386,12 @@ final class StaticRouteReader
                 $kept[$use->var->name] = $this->variables[$use->var->name];
             }
         }
-        $this->scoped(function () use ($closure, $file, $ctx, $kept): void {
+        // A closure that takes a variable by reference can run once per iteration of a loop around it and hand
+        // the variable on: its `if` arms then stay in order, as in the loop.
+        $byReference = $this->loops > 0 && array_filter($closure->uses, static fn ($use): bool => $use->byRef) !== [];
+        $this->scoped(function () use ($closure, $file, $ctx, $kept, $byReference): void {
             $this->variables = $kept;
+            $this->loops = $byReference ? 1 : 0;
             $this->walk($closure->stmts, $file, $ctx);
         });
     }
@@ -504,14 +511,19 @@ final class StaticRouteReader
     // ---------------------------------------------------------------- walking
 
     /** @param  array<string, mixed>  $ctx */
-    private function walkFile(string $file, array $ctx): void
+    private function walkFile(string $file, array $ctx, bool $included = false): void
     {
         if (in_array($file, $this->visiting, true)) {
             return;
         }
         $this->visiting[] = $file;
         $this->filesWalked++;
-        $this->scoped(fn () => $this->walk(PhpParserFactory::parse($this->files->read($file))->stmts, $file, $ctx));
+        // A file that `include` or `require` reads runs in the scope of the code that loads it, which may run it in a loop
+        // or twice with the same variables: its `if` arms stay in order.
+        $this->scoped(function () use ($file, $ctx, $included): void {
+            $this->loops = $included ? 1 : 0;
+            $this->walk(PhpParserFactory::parse($this->files->read($file))->stmts, $file, $ctx);
+        });
         array_pop($this->visiting);
     }
 
@@ -521,6 +533,11 @@ final class StaticRouteReader
      */
     private function walk(array $stmts, string $file, array $ctx): void
     {
+        // The top of a scope (file, method, closure): when anything in it can run a statement twice or share a variable
+        // with another run (`goto`, `static`, `global`, references, variable variables), its `if` arms stay in order,
+        // as they are in a loop. Keeping a route no code path reads is acceptable; losing one is not.
+        $unsure = $this->branch === 0 && $this->loops === 0 && $this->breaksOnePass($stmts);
+        $unsure && $this->loops++;
         foreach ($stmts as $stmt) {
             if ($stmt instanceof Stmt\Expression) {
                 $this->walkExpr($stmt->expr, $file, $ctx);
@@ -530,7 +547,9 @@ final class StaticRouteReader
                 $this->walkIf($stmt, $file, $ctx);
             } elseif ($stmt instanceof Stmt && ($loop = $this->loopCondition($stmt, $file)) !== null) {
                 $this->branch++;
+                $this->loops++;
                 $this->walk($stmt->stmts, $file, $this->withCondition($ctx, $loop));
+                $this->loops--;
                 $this->branch--;
             } elseif ($stmt instanceof Stmt) {
                 $this->branch++;
@@ -547,6 +566,25 @@ final class StaticRouteReader
                 $this->branch--;
             }
         }
+        $unsure && $this->loops--;
+    }
+
+    /**
+     * Whether a scope holds a construct that breaks "fresh variables, one pass over the statements": a `goto` label,
+     * a `static` or `global` variable, a reference (`=&`, `&$param`, `use (&$x)`) or a variable variable. The whole body is
+     * searched, nested closures included.
+     *
+     * @param  array<Node>  $stmts
+     */
+    private function breaksOnePass(array $stmts): bool
+    {
+        return (new NodeFinder)->findFirst($stmts, static fn (Node $node): bool => $node instanceof Stmt\Label
+            || $node instanceof Stmt\Static_
+            || $node instanceof Stmt\Global_
+            || $node instanceof Expr\AssignRef
+            || ($node instanceof Node\Param && $node->byRef)
+            || ($node instanceof Node\ClosureUse && $node->byRef)
+            || ($node instanceof Expr\Variable && ! is_string($node->name))) !== null;
     }
 
     /**
@@ -561,14 +599,59 @@ final class StaticRouteReader
         $line = $if->getStartLine();
         $elseifs = count($if->elseifs);
         $chain = $file.':'.$if->getStartFilePos();
+        // Each arm starts from the variables as they were before the `if`: an assignment in one arm is not seen by
+        // the next, which is never run after it. Inside a loop (or after a `goto` label) one iteration can run an arm and a later one
+        // another, so there the arms stay in order and each sees what the arms before it assigned.
+        $before = $this->variables;
+        $apart = $this->loops === 0;
+        $arms = [];
         $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs, $chain)));
+        $arms[] = $this->variables;
         foreach ($if->elseifs as $elseif) {
+            $apart && $this->variables = $before;
             $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, $elseifs, $chain)));
+            $arms[] = $this->variables;
         }
         if ($if->else !== null) {
+            $apart && $this->variables = $before;
             $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs, $chain)));
+            $arms[] = $this->variables;
+        }
+        if ($apart) {
+            $this->variables = $this->mergeArms($before, $arms);
         }
         $this->branch--;
+    }
+
+    /**
+     * The variables after an `if` whose arms each started from `$before`: what any arm made of a variable, all of
+     * it (an arm that assigns keeps the chains held before the `if`, see `afterIf()`), and `$before` as it was for
+     * a variable no arm touched. Nothing an arm made is dropped; an arm that left a variable alone adds nothing.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $before
+     * @param  list<array<string, list<array<string, mixed>>>>  $arms
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function mergeArms(array $before, array $arms): array
+    {
+        $merged = $before;
+        foreach (array_unique(array_merge(...array_map('array_keys', $arms))) as $name) {
+            $chains = [];
+            foreach ($arms as $arm) {
+                // An arm that did not touch the variable still holds `$before`: its chains are already in the others, as `after-if`.
+                if (($arm[$name] ?? null) === ($before[$name] ?? null)) {
+                    continue;
+                }
+                foreach ($arm[$name] ?? [] as $chain) {
+                    $chains[serialize($chain)] = $chain;
+                }
+            }
+            if ($chains !== []) {
+                $merged[$name] = array_values($chains);
+            }
+        }
+
+        return $merged;
     }
 
     /** @return array{text: string, branch: string, file: string, line: int, kind: string}|null */
@@ -682,10 +765,10 @@ final class StaticRouteReader
     /** Runs a walk with its own variables: a method, a file or a callback does not see the caller's. */
     private function scoped(callable $walk): void
     {
-        [$variables, $branch, $blocks] = [$this->variables, $this->branch, $this->blocks];
-        [$this->variables, $this->branch, $this->blocks] = [[], 0, 0];
+        [$variables, $branch, $blocks, $loops] = [$this->variables, $this->branch, $this->blocks, $this->loops];
+        [$this->variables, $this->branch, $this->blocks, $this->loops] = [[], 0, 0, 0];
         $walk();
-        [$this->variables, $this->branch, $this->blocks] = [$variables, $branch, $blocks];
+        [$this->variables, $this->branch, $this->blocks, $this->loops] = [$variables, $branch, $blocks, $loops];
     }
 
     /** @param  array<string, mixed>  $ctx */
@@ -725,7 +808,7 @@ final class StaticRouteReader
     {
         $target = $this->evalPath($path, $file);
         if ($target !== null && in_array($target, $this->files->routes(), true)) {
-            $this->walkFile($target, $ctx);
+            $this->walkFile($target, $ctx, included: true);
         }
     }
 
