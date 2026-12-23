@@ -11,6 +11,12 @@ use PhpParser\ParserFactory;
 
 const QUERIES_FIXTURE = __DIR__.'/../../Fixtures/apps/queries';
 
+/** A Windows checkout has CRLF line endings, where `$` in a `/m` pattern never matches. */
+function queriesExpected(): string
+{
+    return str_replace("\r\n", "\n", file_get_contents(QUERIES_FIXTURE.'/EXPECTED.md'));
+}
+
 it('contains only PHP that parses', function () {
     $parser = (new ParserFactory)->createForNewestSupportedVersion();
     $files = new RegexIterator(
@@ -29,7 +35,7 @@ it('contains only PHP that parses', function () {
 });
 
 it('has an EXPECTED.md whose file:line references point at real lines', function () {
-    $expected = file_get_contents(QUERIES_FIXTURE.'/EXPECTED.md');
+    $expected = queriesExpected();
 
     preg_match_all('/([\w.\/-]+\.(?:php|json)):(\d+)/', $expected, $matches, PREG_SET_ORDER);
     expect($matches)->not->toBeEmpty();
@@ -45,7 +51,7 @@ it('has an EXPECTED.md whose file:line references point at real lines', function
 });
 
 it('points every edge at a line that calls its method', function () {
-    $expected = file_get_contents(QUERIES_FIXTURE.'/EXPECTED.md');
+    $expected = queriesExpected();
 
     preg_match_all('/^\| `[^`]*#\w+>(\w+)` \|.*`([\w.\/-]+\.php):(\d+)` \|$/m', $expected, $matches, PREG_SET_ORDER);
     expect($matches)->not->toBeEmpty();
@@ -57,7 +63,7 @@ it('points every edge at a line that calls its method', function () {
 });
 
 it('mentions every line of the app that uses the database facades or a connection', function () {
-    $expected = file_get_contents(QUERIES_FIXTURE.'/EXPECTED.md');
+    $expected = queriesExpected();
     $root = QUERIES_FIXTURE.'/app';
 
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
