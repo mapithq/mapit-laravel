@@ -740,12 +740,12 @@ it('does not read the else arm of an if under the chain the then arm assigned', 
     $r->get('/', fn () => 1);
     PHP);
 
-    // `beta/.../cancel` would need `config('shop.beta') && ! (config('shop.beta'))`: no code path reads it.
+    // `beta/.../cancel` would need `config('shop.beta') && ! (config('shop.beta'))`: no code path reads it. Nor does
+    // any read `orders/.../approve`: inside the then arm `$r` is the `beta` prefix, the `orders` one is for after the `if`.
     expect(conditionOf($graph))->toBe([
         'route:GET:/beta' => ["config('shop.beta')", 'if'],
         'route:GET:/orders' => ["! (config('shop.beta'))", 'after-if'],
         'route:POST:/beta/{order}/approve' => ["config('shop.beta')", 'if'],
-        'route:POST:/orders/{order}/approve' => ["! (config('shop.beta')) && config('shop.beta')", 'if'],
         'route:POST:/orders/{order}/cancel' => ["! (config('shop.beta'))", 'else'],
     ]);
 });
@@ -1098,3 +1098,62 @@ it('keeps the arms of an if in order in a file that include or require loads', f
         'routes/web.php' => conditionRouteFile("foreach ([1, 2] as \$i) {\n    require base_path('routes/part.php');\n}"),
     ]],
 ]);
+
+it('does not read an arm under the chain held before the if when the arm assigned the variable itself', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionMapperProvider("config('shop.on')", <<<'PHP'
+                $r = Route::prefix('p');
+                if (config('a')) {
+                    $r = Route::prefix('q');
+                    $r->group(base_path('routes/a.php'));
+                }
+                $r->group(base_path('routes/z.php'));
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+        'routes/z.php' => conditionRouteFile("Route::view('/z', 'z');"),
+    ]);
+
+    $conditions = conditionOf($graph);
+    // `p/a` would be `! (config('a')) && config('a')`: the arm that loads `a.php` has `q`, never `p`.
+    expect(array_keys($conditions))->not->toContain('route:GET:/p/a')
+        ->and($conditions['route:GET:/q/a'])->toBe(["config('shop.on') && config('a')", 'if'])
+        // After the `if` both chains are still read: nothing the code can reach is dropped.
+        ->and($conditions['route:GET:/p/z'])->toBe(["config('shop.on') && ! (config('a'))", 'after-if'])
+        ->and($conditions['route:GET:/q/z'])->toBe(["config('shop.on') && config('a')", 'if']);
+});
+
+it('does not read an elseif or else arm under the chain held before the if when the arm assigned the variable itself', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        Route::view('/a', 'a');
+    } elseif (config('b')) {
+        $r = Route::prefix('q');
+        $r->get('/in-b', fn () => 1);
+    } else {
+        $r = Route::prefix('s');
+        $r->get('/in-else', fn () => 1);
+    }
+    $r->get('/after', fn () => 1);
+    PHP);
+
+    $ids = array_keys(conditionOf($graph));
+    expect($ids)->toContain('route:GET:/q/in-b', 'route:GET:/s/in-else', 'route:GET:/p/after', 'route:GET:/q/after', 'route:GET:/s/after')
+        ->and($ids)->not->toContain('route:GET:/p/in-b')
+        ->and($ids)->not->toContain('route:GET:/p/in-else');
+});
+
+it('does not read a closure in the arm under the chain held before the if', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        $r = Route::prefix('q');
+        Route::group([], function () use ($r) {
+            $r->get('/in-closure', fn () => 1);
+        });
+    }
+    PHP);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/q/in-closure')
+        ->and(array_keys(conditionOf($graph)))->not->toContain('route:GET:/p/in-closure');
+});

@@ -113,6 +113,9 @@ final class StaticRouteReader
     /** How many loops (`foreach`, `for`, `while`, `do`) hold the statement being read, in the current scope. */
     private int $loops = 0;
 
+    /** @var list<string> the `if` arms (see `walkArm()`) being read now, in the current walk */
+    private array $openChains = [];
+
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
 
@@ -143,6 +146,7 @@ final class StaticRouteReader
         $this->providerVisiting = [];
         $this->variables = [];
         $this->branch = 0;
+        $this->openChains = [];
         $this->appFunctions = null;
         $this->condsOf = new \SplObjectStorage;
 
@@ -382,8 +386,8 @@ final class StaticRouteReader
     {
         $kept = [];
         foreach ($closure->uses as $use) {
-            if (is_string($use->var->name) && isset($this->variables[$use->var->name])) {
-                $kept[$use->var->name] = $this->variables[$use->var->name];
+            if (is_string($use->var->name) && ($chains = $this->held($use->var->name)) !== []) {
+                $kept[$use->var->name] = $chains;
             }
         }
         // A closure that takes a variable by reference can run once per iteration of a loop around it and hand
@@ -605,22 +609,43 @@ final class StaticRouteReader
         $before = $this->variables;
         $apart = $this->loops === 0;
         $arms = [];
-        $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs, $chain)));
+        $this->walkArm($if->stmts, $file, $ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs, $chain));
         $arms[] = $this->variables;
         foreach ($if->elseifs as $elseif) {
             $apart && $this->variables = $before;
-            $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, $elseifs, $chain)));
+            $this->walkArm($elseif->stmts, $file, $ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, $elseifs, $chain));
             $arms[] = $this->variables;
         }
         if ($if->else !== null) {
             $apart && $this->variables = $before;
-            $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs, $chain)));
+            $this->walkArm($if->else->stmts, $file, $ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs, $chain));
             $arms[] = $this->variables;
         }
         if ($apart) {
             $this->variables = $this->mergeArms($before, $arms);
         }
         $this->branch--;
+    }
+
+    /**
+     * One arm of an `if`, read under its condition. While it is read, the copies of earlier chains that its own
+     * assignments leave for after the `if` (see `held()`) are not read.
+     *
+     * @param  list<Stmt>  $stmts
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, mixed>  $entry
+     */
+    private function walkArm(array $stmts, string $file, array $ctx, array $entry): void
+    {
+        $this->openChains[] = $this->armKey($entry);
+        $this->walk($stmts, $file, $this->withCondition($ctx, $entry));
+        array_pop($this->openChains);
+    }
+
+    /** @param  array<string, mixed>  $entry */
+    private function armKey(array $entry): string
+    {
+        return $entry['chain'].'|'.$entry['branch'].'|'.$entry['line'];
     }
 
     /**
@@ -891,8 +916,8 @@ final class StaticRouteReader
             array_unshift($rest, ['name' => $expr->name->toString(), 'args' => $this->args($expr->args), 'line' => $expr->name->getStartLine(), 'pos' => $expr->name->getStartFilePos()]);
             $expr = $expr->var;
         }
-        if ($rest !== [] && $expr instanceof Expr\Variable && is_string($expr->name) && isset($this->variables[$expr->name])) {
-            return [$this->variables[$expr->name], $rest];
+        if ($rest !== [] && $expr instanceof Expr\Variable && is_string($expr->name) && ($chains = $this->held($expr->name)) !== []) {
+            return [$chains, $rest];
         }
 
         return null;
@@ -947,11 +972,28 @@ final class StaticRouteReader
                 if (! $loop) {
                     $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
                 }
+                // Read after that `if`, not inside its arm: the arm that assigned the variable reads what it assigned.
+                $held[$i]['pending'] = $loop ? null : $this->armKey($ctx['conds'][$last]);
                 $held[$i]['conds'][$last]['chain'] = null;
             }
         }
 
         return $held;
+    }
+
+    /**
+     * The chains a variable holds for a read now. The copy of an earlier chain that `afterIf()` keeps for after an
+     * `if` is not read inside the arm of that `if`: there the variable is the one the arm assigned, and the copy
+     * would give the route the arm's condition and its negation at once, which the code never does.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function held(string $name): array
+    {
+        return array_values(array_filter(
+            $this->variables[$name] ?? [],
+            fn (array $chain): bool => ! isset($chain['pending']) || ! in_array($chain['pending'], $this->openChains, true),
+        ));
     }
 
     /**
