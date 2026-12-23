@@ -222,3 +222,12 @@ it('records no condition site and the reason unknown when the reader found no co
     expect($node->meta)->toMatchArray(['not_registered_at_runtime' => true, 'not_registered_reason' => 'unknown'])
         ->and($node->meta)->not->toHaveKey('condition_site');
 });
+
+it('counts a file as registered when a booted route was traced to it', function () {
+    $static = new RouteDefinition(['GET'], '/panel/unused', null, 'panel.unused', RouteAction::view('x'), [], 'routes/panel.php', 3, 'x');
+    // A package controller behind an app route file: no `file` of its own, only the registration site.
+    $booted = new RouteDefinition(['GET'], '/panel/other', null, null, RouteAction::view('y'), [], null, null, 'x', true,
+        origin: ['registered_at' => ['file' => 'routes/panel.php', 'line' => 5], 'registered_in_vendor' => false]);
+
+    expect((new StaticFallback)->add([$static], [$booted]))->toBe([$booted]);
+});

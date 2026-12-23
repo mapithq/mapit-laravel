@@ -1,15 +1,16 @@
 # route-origins: where each route came from
 
 An invented shop. It holds one of each way of registering a route that a reader of the code cannot list, and the keys
-ADR 0042 says Mapit writes about them. The keys are in `docs/graph-schema.md`, "Route origins". **No scan writes them
-yet**; the last section says what a scan reports today.
+ADR 0042 says Mapit writes about them. The keys are in `docs/graph-schema.md`, "Route origins". A scan writes the
+`registered_*` keys and `metadata.route_origins`; **`dynamic`, `generated_from`, `feeds_routes`, the sites and
+`may_be_generated` are not written yet**. The last section says what a scan reports today.
 
 `shop-panel/` in this folder is a separate app, for `mapit:scan --host`, with its own `EXPECTED.md`.
 
 ## How it is booted
 
 The fixture has no autoloader of its own: a test loads `App\`, `Database\Seeders\` and `Acme\Shopkit\`, and
-`bootstrap/providers.php` lists the providers. Before a runtime scan the test creates `menu_items` in an in-memory sqlite
+`bootstrap/providers.php` lists the providers. Before a runtime scan the test creates `menu_items` in a sqlite
 database and inserts two rows. Mapit never runs a migration or a seeder.
 
 | `verb` | `url` | `controller` | `method` | `route_name` |
@@ -95,5 +96,7 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 
 ## Today
 
-A runtime scan already lists these routes. The `dynamic` ones have no `file` / `line` and none of the keys above, and
-`route('admin.orders.export')` is `broken_link`, `high`. A static scan reads only `GET /`.
+A runtime scan writes the `registered_at`, `registered_via`, `registered_in_vendor`, `registered_package` and
+`registered_by` of the tables above, the `file` / `line` of the routes the static reader did not find, and
+`metadata.route_origins`. It writes none of `dynamic`, `generated_from`, `feeds_routes` or `route_sites`, and
+`route('admin.orders.export')` is still `broken_link`, `high`. A static scan reads only `GET /`.

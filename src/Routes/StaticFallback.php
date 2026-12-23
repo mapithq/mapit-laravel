@@ -52,6 +52,9 @@ final class StaticFallback
             if ($route->file !== null && ! $route->vendor) {
                 $files[$route->file] = true;
             }
+            if (isset($route->origin['registered_at'])) {
+                $files[$route->origin['registered_at']['file']] = true;
+            }
         }
 
         $byFile = [];

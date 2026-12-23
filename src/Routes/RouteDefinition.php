@@ -64,6 +64,10 @@ final readonly class RouteDefinition
         public ?array $conditionConflict = null,
         /** The route's chain was made inside a `switch` case or a `try` block, read in order: the conditions are an approximation, so no conflict is reported. */
         public bool $conditionsApproximate = false,
+        /** Where the booted route was registered, as the route node's meta keys (`registered_at`, ...). */
+        public ?array $origin = null,
+        /** `file` and `line` are the registration site, not a definition the static reader parsed (runtime mode). */
+        public bool $atRegistration = false,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);

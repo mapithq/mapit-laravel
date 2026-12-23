@@ -57,6 +57,9 @@ final class ConditionalRouteFiles implements Check
             if ($node->file !== null && ($node->meta['not_registered_at_runtime'] ?? false) !== true) {
                 $registered[$node->file] = true;
             }
+            if (isset($node->meta['registered_at'])) {
+                $registered[$node->meta['registered_at']['file']] = true;
+            }
         }
 
         foreach ($reads as $file => $guards) {

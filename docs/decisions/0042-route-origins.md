@@ -1,7 +1,7 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host` and the static fallback are built; route origins (layers 1 to 3 and `may_be_generated`, in the
-last amendment) are not built yet.
+Status: accepted. `--host`, the static fallback and layer 1 of route origins are built; layers 2 and 3 and
+`may_be_generated` (in the last amendment) are not built yet.
 
 ## Context
 
@@ -66,7 +66,8 @@ false under the command line, and it is what `--host` is for. Without `--host` t
   routes the runtime set holds, is read from the code and its routes are added. A route file counts as registered when a
   runtime route names it as its file (the static match, by id, with the same action when two files share a URI), or
   when a booted route the reader could not match by id (an unreadable prefix) has the name, or the methods and the
-  action, of one of its routes. There is no route trace yet (layer 1 of the plan), so this is the test by ids.
+  action, of one of its routes. With the route trace (layer 1) it also counts as registered when a booted route was
+  registered in it (`registered_at.file`); the tests by ids stay for a route with no origin.
 - It never replaces a runtime route: only ids the runtime set does not have are added. It never touches a file that
   registered at least one route. With `--host`, a file the host loaded is runtime and is not read statically.
 - An added route is `inferred` and carries `meta.not_registered_at_runtime: true`, `meta.not_registered_reason`
@@ -78,7 +79,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
   never uses it.
 - `mapit:doctor` still reports `route_file_not_loaded_at_runtime` for such a file: the route nodes it holds are marked
   and do not count as registered.
-- Not done here: `group_not_registered` (PR 9) and the route trace.
+- Not done here: `group_not_registered` (PR 9).
 
 ## Consequences
 
@@ -91,8 +92,8 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 
 ## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
 
-Not built yet. This fixes the contract for the code that follows; the keys are in
-[graph-schema.md](../graph-schema.md), "Route origins". Until that code lands a scan is unchanged.
+Layer 1 is built; layers 2 and 3 and the names that may be generated are not. This fixes the contract for the code; the
+keys are in [graph-schema.md](../graph-schema.md), "Route origins".
 
 A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
 array, a glob over route files, a package, a macro. Mapit does **not** read seeders, migrations or data files to build
@@ -110,10 +111,16 @@ gaps.
 - The site is the first backtrace frame outside `vendor/laravel/framework/` and Mapit. A package route reports the
   package's own route file (decision 2). Up to three further app frames are kept as `registered_via`. The entry script
   (`artisan`) is never a site.
-- A route made by a macro is registered where the macro is **called**; the line in the macro's body goes to
-  `registered_via` when it is in the app. The first frame alone would give the body, so the frames up to the router's
-  `macroCall()` are passed over (checked in Laravel 11.57.2, 12.77.0 and 13). This is how `Route::resource()` is
-  already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- A route written in a macro's body is registered where the macro is **called**; the lines in the body go to
+  `registered_via` when they are in the app. The first frame alone would give the body, so the frames that fall inside
+  the macro's body (its file and line range, from reflection; the name is read from the arguments of the router's
+  `macroCall()`) are passed over. Inner closures of the body are inside that range. This is how `Route::resource()`
+  is already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- A route written in a closure that the caller passes to a macro (`Route::localized(function () { ... })`) is outside
+  the body and keeps its **own** line, with the call in `registered_via` (coordinator's call while building, 2026-12-23;
+  one call line for a whole group would not say where a route is). This also holds when the macro and the call are in
+  one file, and for code in another file that the body calls. When the body cannot be located, every line up to
+  `macroCall()` is passed over, so the route takes the call line.
 - `registered_in_vendor` and `registered_package` say who **registered** the route. `vendor` and `package` keep their
   meaning (ADR 0006): whose code **handles** it. The two differ when a package's route file names an app controller, or
   an app loop names a package's, so the plan's `package` key for the first was renamed.
@@ -129,6 +136,12 @@ gaps.
   in `untraced`. It is never guessed.
 - A site outside the app root is written from its `vendor/<vendor>/<package>/` folder, else not written. No absolute
   path reaches the graph.
+- Only Laravel's own `RouteCollection` is replaced. An app or a package with a collection of its own keeps it and nothing
+  is traced there. `metadata.route_origins` is absent when nothing traced and the routes are not cached (a scan run with
+  `Artisan::call()` from another process).
+- A backtrace is read 40 frames deep. A site beyond that is not guessed: the route is `untraced`.
+- A registration ends where PHP says it did: a `Route::resource()` chain written over several lines is registered on
+  the line where the statement ends.
 
 ### Layer 2: runtime against static
 
