@@ -1,7 +1,7 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host` and the static fallback are built; route origins (layers 1 to 3 and `may_be_generated`, in the
-last amendment) are not built yet.
+Status: accepted. `--host`, the static fallback and layer 1 of route origins are built; layers 2 and 3 and
+`may_be_generated` (in the last amendment) are not built yet.
 
 ## Context
 
@@ -66,7 +66,8 @@ false under the command line, and it is what `--host` is for. Without `--host` t
   routes the runtime set holds, is read from the code and its routes are added. A route file counts as registered when a
   runtime route names it as its file (the static match, by id, with the same action when two files share a URI), or
   when a booted route the reader could not match by id (an unreadable prefix) has the name, or the methods and the
-  action, of one of its routes. There is no route trace yet (layer 1 of the plan), so this is the test by ids.
+  action, of one of its routes. With the route trace (layer 1) it also counts as registered when a booted route was
+  registered in it (`registered_at.file`); the tests by ids stay for a route with no origin.
 - It never replaces a runtime route: only ids the runtime set does not have are added. It never touches a file that
   registered at least one route. With `--host`, a file the host loaded is runtime and is not read statically.
 - An added route is `inferred` and carries `meta.not_registered_at_runtime: true`, `meta.not_registered_reason`
@@ -78,7 +79,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
   never uses it.
 - `mapit:doctor` still reports `route_file_not_loaded_at_runtime` for such a file: the route nodes it holds are marked
   and do not count as registered.
-- Not done here: `group_not_registered` (PR 9) and the route trace.
+- Not done here: `group_not_registered` (PR 9).
 
 ## Consequences
 
@@ -91,8 +92,8 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 
 ## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
 
-Not built yet. This fixes the contract for the code that follows; the keys are in
-[graph-schema.md](../graph-schema.md), "Route origins". Until that code lands a scan is unchanged.
+Layer 1 is built; layers 2 and 3 and the names that may be generated are not. This fixes the contract for the code; the
+keys are in [graph-schema.md](../graph-schema.md), "Route origins".
 
 A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
 array, a glob over route files, a package, a macro. Mapit does **not** read seeders, migrations or data files to build
@@ -129,6 +130,12 @@ gaps.
   in `untraced`. It is never guessed.
 - A site outside the app root is written from its `vendor/<vendor>/<package>/` folder, else not written. No absolute
   path reaches the graph.
+- Only Laravel's own `RouteCollection` is replaced. An app or a package with a collection of its own keeps it and nothing
+  is traced there. `metadata.route_origins` is absent when nothing traced and the routes are not cached (a scan run with
+  `Artisan::call()` from another process).
+- A backtrace is read 40 frames deep. A site beyond that is not guessed: the route is `untraced`.
+- A registration ends where PHP says it did: a `Route::resource()` chain written over several lines is registered on
+  the line where the statement ends.
 
 ### Layer 2: runtime against static
 

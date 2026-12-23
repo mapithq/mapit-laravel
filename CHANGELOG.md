@@ -5,6 +5,7 @@ All notable changes to `mapit` will be documented in this file.
 ## Unreleased
 
 ### Added
+- A runtime scan now records where each route was registered (ADR 0042, layer 1): `meta.registered_at`, `registered_via`, `registered_in_vendor`, `registered_package` or `registered_by: framework`, and `metadata.route_origins`. An app route the static reader did not find takes that site as its `file` and `line`, so `mapit:doctor` checks it too (on an app with generated routes, `orphaned_route` and `missing_auth` can report more). Traced only in `mapit:scan`, `mapit:doctor` and `mapit:impact`; `schema_version` stays 1 and no id changes.
 - The contract for route origins (where each route was registered), ahead of its code: ADR 0042 (amendment), the new meta, `metadata.route_origins`, `metadata.route_sites` and the `may_be_generated` reason in `docs/graph-schema.md`, and the invented `route-origins` fixture with its `EXPECTED.md`. Docs and tests only; a scan is unchanged and `schema_version` stays 1.
 - The contract for tracking queries that bypass Eloquent models (ADR 0038): `docs/graph-schema.md` describes the `reads` / `writes` edges to a `table` from the `DB` facade, the query builder and raw SQL, and a new `tests/Fixtures/apps/queries` app states what a scan must and must not find. Docs and tests only: a scan is unchanged until the code follows, and `schema_version` stays 1.
 
