@@ -413,6 +413,41 @@ and has no `..`: some Inertia versions send a bare `settings` elsewhere. A relat
 keeps `via: url-pattern` and adds `href`, `relative` and `base_route` (`via: assumed-root` and no `base_route` when no
 route is known for the page).
 
+### Route origins (ADR 0042; not emitted yet)
+
+The keys the route origins work adds. **No scan writes them yet**: each comes with the change that implements it, and
+until then a scan is unchanged. All are optional and added, so `schema_version` stays 1.
+
+| Where | Key | Notes |
+|---|---|---|
+| `route` node | `registered_at` | `{file, line}` of the call that registered the route, outside the framework and Mapit. Runtime mode. |
+| `route` node | `registered_via` | up to three further app frames as `{file, line}`, nearest first |
+| `route` node | `registered_in_vendor` | `true` when `registered_at` is in a package, `false` when it is in the app |
+| `route` node | `registered_by` | `framework`: no frame outside the framework before the entry script; there is no `registered_at` |
+| `route` node | `dynamic` | `true`: a booted app route the static reader did not find |
+| `route` node | `generated_from` | `{kind: database, table}` for a route from a site that reads a table |
+| `table` node | `feeds_routes` | the `file:line` of each site that registers routes from the table, sorted |
+| `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin |
+| `metadata` | `route_sites` | registration sites that generate routes, one object each, as below |
+| `metadata.unresolved[].target` | `reason`, `site` | `reason: may_be_generated` for a missing route name when a site has a `kind`; `site` is `{file, line, kind}`. It comes before every other route reason |
+
+A `route_sites` entry has `file`, `line` (the registering call) and:
+
+| Key | Notes |
+|---|---|
+| `routes` | runtime mode: how many `dynamic` routes came from the site. Absent in static mode. Entries are ordered by it, most first, then by `file` and `line` |
+| `kind` | `database`, `config`, `array`, `files`, `data_file`, `package`, `macro`, `attributes`, `folio` or `unknown`; absent for a runtime site the static reader did not classify |
+| `guard` | the conditions and `try` around the site, as written, outermost first |
+| `model`, `table` | `database`: the model's FQCN (when a model is read) and the table |
+| `key` | `config`: the key |
+| `count` | `array`: the number of items |
+| `pattern` | `files`: the pattern as written |
+| `path` | `data_file`: the path as written |
+| `provider` | `package`: the provider's class |
+| `macro`, `defined_at` | `macro`: its name and the `{file, line}` of its definition |
+| `classes` | `attributes`: the number of classes |
+| `paths` | `folio`: the paths as written |
+
 ## 7. Edge IDs
 
 ```

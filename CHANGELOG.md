@@ -2,6 +2,11 @@
 
 All notable changes to `mapit` will be documented in this file.
 
+## Unreleased
+
+### Added
+- The contract for route origins (where each route was registered), ahead of its code: ADR 0042 (amendment), the new meta, `metadata.route_origins`, `metadata.route_sites` and the `may_be_generated` reason in `docs/graph-schema.md`, and the invented `route-origins` fixture with its `EXPECTED.md`. Docs and tests only; a scan is unchanged and `schema_version` stays 1.
+
 ## 0.1.5
 
 ### Added
