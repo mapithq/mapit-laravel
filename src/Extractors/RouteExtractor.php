@@ -20,6 +20,7 @@ use Mapit\Routes\ClassLocator;
 use Mapit\Routes\HostRoutes;
 use Mapit\Routes\MiddlewareUse;
 use Mapit\Routes\RouteDefinition;
+use Mapit\Routes\RouteOrigins;
 use Mapit\Routes\RouteSource;
 use Mapit\Routes\RouteVariants;
 use Mapit\Routes\RuntimeRouteReader;
@@ -56,6 +57,12 @@ final class RouteExtractor implements Extractor
         return $this->runtime?->fallbackReport() ?? ['files' => 0, 'routes' => 0];
     }
 
+    /** @return array{mode: string, untraced: int}|null how the last `extract()` traced registration sites */
+    public function originsReport(): ?array
+    {
+        return $this->runtime?->originsReport();
+    }
+
     public function readsRouter(): bool
     {
         return $this->runtime !== null;
@@ -63,7 +70,10 @@ final class RouteExtractor implements Extractor
 
     public static function forApplication(Application $app): self
     {
-        return new self(new RuntimeRouteReader($app->make('router'), $app->basePath(), $app->make(HostRoutes::class), $app->make(StaticFallback::class)));
+        return new self(new RuntimeRouteReader(
+            $app->make('router'), $app->basePath(), $app->make(HostRoutes::class), $app->make(StaticFallback::class),
+            $app->make(RouteOrigins::class), $app->routesAreCached(),
+        ));
     }
 
     public function supports(Stack $stack): bool
@@ -147,7 +157,7 @@ final class RouteExtractor implements Extractor
             'not_registered_reason' => $route->notRegistered ? ($route->condition === null ? 'unknown' : 'condition') : null,
             'roles' => $this->values($certain, 'roles', 'role'),
             'abilities' => $this->values($certain, 'abilities', 'permission', 'can'),
-        ], static fn ($v): bool => $v !== null && $v !== []);
+        ], static fn ($v): bool => $v !== null && $v !== []) + ($route->origin ?? []);
 
         $listed = [];
         foreach ($access as $position => $own) {

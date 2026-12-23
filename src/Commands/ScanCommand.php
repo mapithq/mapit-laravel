@@ -13,6 +13,7 @@ use Mapit\Output\JsonWriter;
 use Mapit\Routes\HostRoutes;
 use Mapit\Routes\HostRunner;
 use Mapit\Routes\HostRunResult;
+use Mapit\Routes\RouteOrigins;
 use Mapit\Routes\RouteSource;
 use Mapit\Routes\RuntimeRouteReader;
 use Mapit\Routes\StaticFallback;
@@ -297,7 +298,7 @@ class ScanCommand extends Command
         }
 
         $root = $this->laravel->basePath();
-        $reader = new RuntimeRouteReader($this->laravel->make('router'), $root, fallback: StaticFallback::off());
+        $reader = new RuntimeRouteReader($this->laravel->make('router'), $root, fallback: StaticFallback::off(), origins: $this->laravel->make(RouteOrigins::class));
         $fallback = null;
         $routes = RouteSource::definitions(ProjectFiles::for($root), $reader, $fallback);
         if ($fallback !== null) {

@@ -335,6 +335,8 @@ it('loads the guarded routes in a real child process', function () {
         ->and($panel['report']['host_runs'][0])->toMatchArray(['ok' => true, 'new_routes' => 2, 'warnings' => []])
         ->and($panel['routes']['route:GET:/panel/orders']['meta']['read_with_host'])->toBe('panel.shop.test')
         ->and($panel['routes']['route:GET:/panel/orders']['meta'])->not->toHaveKey('not_registered_at_runtime')
+        // The child run traces too.
+        ->and($panel['routes']['route:GET:/panel/orders']['meta']['registered_at']['file'])->toBe('routes/panel.php')
         // The api file is still not loaded: only the file the host loaded is left out of the fallback.
         ->and($panel['report']['route_fallback'])->toBe(['files' => 1, 'routes' => 1])
         ->and($panel['routes']['route:GET:/api/orders']['meta'])->toMatchArray(['not_registered_at_runtime' => true])

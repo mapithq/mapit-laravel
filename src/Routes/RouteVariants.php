@@ -21,7 +21,8 @@ final class RouteVariants
     {
         $groups = [];
         foreach ($routes as $route) {
-            if ($route->file === null || $route->line === null) {
+            // A registration site is shared by every route of a loop, so it says nothing about the definition.
+            if ($route->file === null || $route->line === null || $route->atRegistration) {
                 continue;
             }
             // The call that registers the route tells two routes written on one line apart; a group prefix or a
