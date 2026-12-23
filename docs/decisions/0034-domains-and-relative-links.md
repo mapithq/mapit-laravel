@@ -244,6 +244,8 @@ The chain a variable held before an `if` that an arm assigns again is kept for a
 negated condition). The arm itself does not read that copy: inside it the variable is the one the arm assigned. Before,
 `if (a()) { $r = Route::prefix('q'); $r->group('a.php'); }` also read `a.php` under `p` and `! (a()) && a()`, a path no
 code takes (an `elseif` arm gave `! (b) && b`). Only the invented path is no longer listed.
+Where the assignment may not run (inside a `switch` or `try` in the arm) or the arm may run again (a loop, a `goto`, an
+included file), the copy is still read in the arm, as before: a route that may be reachable is never dropped.
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command

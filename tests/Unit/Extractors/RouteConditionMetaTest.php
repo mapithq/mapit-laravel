@@ -1157,3 +1157,39 @@ it('does not read a closure in the arm under the chain held before the if', func
     expect(array_keys(conditionOf($graph)))->toContain('route:GET:/q/in-closure')
         ->and(array_keys(conditionOf($graph)))->not->toContain('route:GET:/p/in-closure');
 });
+
+it('keeps the chain held before the if in an arm when the assignment is in a switch or try that may not run', function (string $block) {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<PHP
+        \$r = Route::prefix('p');
+        if (shop_enabled()) {
+            {$block}
+            \$r->group(base_path('routes/a.php'));
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+    ]);
+
+    // `case 1` may not run: `/p/a` is read as it was before, and so is `/q/a`.
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/p/a', 'route:GET:/q/a');
+})->with([
+    'switch' => ["switch (config('shop.mode')) {\n    case 1:\n        \$r = Route::prefix('q');\n        break;\n}"],
+    'try' => ["try {\n    \$r = Route::prefix('q');\n} catch (\\Throwable \$e) {\n}"],
+]);
+
+it('keeps the chain held before the if in an arm that a loop may run again', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        foreach ([1, 2] as $i) {
+            if (config('a')) {
+                $r = Route::prefix('q');
+                $r->group(base_path('routes/a.php'));
+            }
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+    ]);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/p/a', 'route:GET:/q/a');
+});

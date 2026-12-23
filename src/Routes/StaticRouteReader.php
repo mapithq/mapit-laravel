@@ -973,7 +973,9 @@ final class StaticRouteReader
                     $held[$i]['conds'][$last]['text'] = $this->negated($ctx['conds'][$last]['text']);
                 }
                 // Read after that `if`, not inside its arm: the arm that assigned the variable reads what it assigned.
-                $held[$i]['pending'] = $loop ? null : $this->armKey($ctx['conds'][$last]);
+                // Not when the assignment may not run (inside a `switch` or `try`) or the arm may run again or in another order (a loop,
+                // a `goto`, an included file): there the earlier chain is still read in the arm, as it was before.
+                $held[$i]['pending'] = $loop || $this->blocks > 0 || $this->loops > 0 ? null : $this->armKey($ctx['conds'][$last]);
                 $held[$i]['conds'][$last]['chain'] = null;
             }
         }
