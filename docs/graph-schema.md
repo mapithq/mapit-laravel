@@ -35,7 +35,7 @@ reasoning behind the main choices is in
 | `route_fallback` | object | Only when a runtime scan read a route file from the code because the router did not register it (ADR 0042, amendment): `files` and `routes` added. Absent when nothing was added or with `--no-static-fallback`. |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
-| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
+| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query` is planned, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
 | `problems` | object[] | What `mapit:doctor` reports (ADR 0032), most severe first: `code` (`broken_link`, `missing_csrf`, `missing_auth`, `orphaned_route`, `route_file_not_loaded_at_runtime`, `route_conditions_conflict`, `unrouted_action`, `model_without_migration`, `table_without_model`, `unresolved`), `severity` (`high`, `medium`, `low`), `message`, `fix`, and when known `file`, `line` (relative, 1-based) and `node` (the node it is about). |
 
 Metadata never contains absolute paths (they would leak the user's home folder).
@@ -464,6 +464,32 @@ which no line of the app states. An `authorized_by` edge with `meta.via: filamen
 the policy check Filament makes for a page or built-in action.
 
 An edge outside this table is a bug, not an extension: add it here first.
+
+### Queries that bypass models (ADR 0038)
+
+**Planned.** Specified by [ADR 0038](decisions/0038-db-query-tracking.md); no code writes any of this yet, so a scan
+is unchanged. A query through the `DB` facade, an injected connection, the query builder or raw SQL is a `reads` or
+`writes` edge from the actor to the `table`. All of it is additive, so `schema_version` stays 1.
+
+| Edge meta | Values |
+|---|---|
+| `method` | the called method, as for models: the write method, else the first method called after `table()` (`join*` and `from` for a joined or subquery table, `table` when nothing else is called) |
+| `operation` | `select`, `insert`, `update`, `upsert`, `delete`, `truncate`, or `unknown` |
+| `via` | `query-builder` or `raw-sql` |
+| `table_via` | `literal` or `constant` (a class constant of the app) |
+| `role` | `target`, `join` (`join*`, `straightJoin*` included, or an outer `from()`) or `subquery` |
+
+`operation: unknown` is only for a builder that is returned without being run: the edge is `reads` and `inferred`,
+and **the caller may write with it**.
+
+A query whose table cannot be read gives no edge. It is not a third confidence value:
+
+| Where | What |
+|---|---|
+| actor node `meta.unresolved_queries` | map `"<file>:<line>"` to `{operation, reason, from_method}` |
+| `metadata.unresolved` | `kind: query`, `id` the actor's id, `target: {by: "table", value: <reason>}`, `evidence`; one entry per actor and reason |
+
+`reason` is `variable`, `property`, `config`, `expression` or `raw-sql`. The SQL text is never copied into `meta`.
 
 ## 9. Tracing (method-aware)
 

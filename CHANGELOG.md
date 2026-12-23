@@ -2,6 +2,11 @@
 
 All notable changes to `mapit` will be documented in this file.
 
+## Unreleased
+
+### Added
+- The contract for tracking queries that bypass Eloquent models (ADR 0038): `docs/graph-schema.md` describes the `reads` / `writes` edges to a `table` from the `DB` facade, the query builder and raw SQL, and a new `tests/Fixtures/apps/queries` app states what a scan must and must not find. Docs and tests only: a scan is unchanged until the code follows, and `schema_version` stays 1.
+
 ## 0.1.5
 
 ### Added
