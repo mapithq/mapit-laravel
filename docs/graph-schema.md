@@ -423,7 +423,7 @@ The keys of the route origins work, all optional and added, so `schema_version` 
 
 | Where | Key | Notes |
 |---|---|---|
-| `route` node | `registered_at` | `{file, line}` of the call that registered the route, outside the framework and Mapit; for a macro, the line that calls it. Runtime mode. For a route the static reader did not find, without `vendor` and not registered in a package, it is also the node's `file` and `line` |
+| `route` node | `registered_at` | `{file, line}` of the call that registered the route, outside the framework and Mapit; for a route written in a macro's body, the line that calls the macro (a route in a closure passed to the macro keeps its own line). Runtime mode. For a route the static reader did not find, without `vendor` and not registered in a package, it is also the node's `file` and `line` |
 | `route` node | `registered_via` | up to three further app frames as `{file, line}`, nearest first |
 | `route` node | `registered_in_vendor` | `true` when `registered_at` is in a package, `false` when it is in the app |
 | `route` node | `registered_package` | `<vendor>/<package>` of a `registered_at` in a package. Not `package`, which comes with `vendor` and names the package that **handles** the route. A route registered in a package has no `file` / `line` |

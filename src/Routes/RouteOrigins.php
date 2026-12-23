@@ -2,10 +2,15 @@
 
 namespace Mapit\Routes;
 
+use Closure;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Routing\Router;
 use Illuminate\Routing\RouteRegistrar;
+use ReflectionException;
+use ReflectionFunction;
+use ReflectionMethod;
+use ReflectionProperty;
 use SplObjectStorage;
 
 /**
@@ -86,6 +91,12 @@ final class RouteOrigins
     public function record(Route $route): void
     {
         $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, self::DEPTH);
+        foreach ($frames as $frame) {
+            if ($this->isMacroCall($frame)) {
+                $frames = debug_backtrace(0, self::DEPTH); // with arguments: they name the macro
+                break;
+            }
+        }
         $origin = $this->site($frames, count($frames) >= self::DEPTH);
         if ($origin !== null) {
             $this->origins[$route] = $origin;
@@ -99,9 +110,10 @@ final class RouteOrigins
     }
 
     /**
-     * The first frame outside the framework and Mapit, before the entry script. A macro's route is registered
-     * where the macro is called: the frames up to the router's `macroCall()` are passed over, and the macro's
-     * own lines go to `registered_via`.
+     * The first frame outside the framework and Mapit, before the entry script. A route written in a macro's body
+     * is registered where the macro is called, so the body's lines are passed over and go to `registered_via`. A
+     * closure the caller passes to a macro is outside that body and keeps its own line. A body that cannot be
+     * located takes every line up to the router's `macroCall()`.
      *
      * @param  list<array<string, mixed>>  $frames  as `debug_backtrace()` gives them
      * @param  bool  $truncated  the backtrace was cut, so a missing site proves nothing
@@ -110,10 +122,15 @@ final class RouteOrigins
     public function site(array $frames, bool $truncated = false): ?array
     {
         $own = [];
-        $macroAt = 0; // how many of `$own` are inside the outermost macro call
+        $inBody = []; // indexes of `$own` that belong to a macro's body
         foreach ($frames as $frame) {
-            if (($frame['function'] ?? null) === 'macroCall' && in_array($frame['class'] ?? null, [Router::class, RouteRegistrar::class], true)) {
-                $macroAt = count($own);
+            if ($this->isMacroCall($frame)) {
+                $body = $this->body($frame);
+                foreach ($own as $i => [$file, $line]) {
+                    if ($body === null || ($file === $body[0] && $line >= $body[1] && $line <= $body[2])) {
+                        $inBody[$i] = true;
+                    }
+                }
             }
             $file = isset($frame['file']) ? $this->slashes($frame['file']) : null;
             if ($file === null || str_contains($file, "eval()'d code")) {
@@ -128,11 +145,15 @@ final class RouteOrigins
             $own[] = [$file, (int) $frame['line']];
         }
 
-        // Nothing but the body: the framework called the macro, so the body is the only line to show.
-        $at = isset($own[$macroAt]) ? $macroAt : 0;
         if ($own === []) {
             return $truncated ? null : ['registered_by' => 'framework'];
         }
+        // Nothing but macro bodies: the framework called the macro, so a body line is the only one to show.
+        $at = 0;
+        while (isset($inBody[$at])) {
+            $at++;
+        }
+        $at = isset($own[$at]) ? $at : 0;
 
         [$file, $line] = $own[$at];
         $path = $this->path($file);
@@ -155,6 +176,41 @@ final class RouteOrigins
             'registered_in_vendor' => $package !== null,
             'registered_package' => $package,
         ], static fn ($value): bool => $value !== null && $value !== []);
+    }
+
+    /** @param  array<string, mixed>  $frame */
+    private function isMacroCall(array $frame): bool
+    {
+        return ($frame['function'] ?? null) === 'macroCall' && in_array($frame['class'] ?? null, [Router::class, RouteRegistrar::class], true);
+    }
+
+    /**
+     * Where the called macro is written.
+     *
+     * @param  array<string, mixed>  $frame  a `macroCall()` frame, with its arguments
+     * @return array{0: string, 1: int, 2: int}|null file, first line, last line
+     */
+    private function body(array $frame): ?array
+    {
+        $name = $frame['args'][0] ?? null;
+        if (! is_string($name)) {
+            return null;
+        }
+
+        try {
+            $macro = (new ReflectionProperty($frame['class'], 'macros'))->getValue()[$name] ?? null;
+            $function = match (true) {
+                $macro instanceof Closure => new ReflectionFunction($macro),
+                is_array($macro) => new ReflectionMethod(...$macro),
+                is_object($macro) => new ReflectionMethod($macro, '__invoke'),
+                default => null,
+            };
+        } catch (ReflectionException) {
+            return null;
+        }
+        $file = $function?->getFileName();
+
+        return is_string($file) ? [$this->slashes($file), (int) $function->getStartLine(), (int) $function->getEndLine()] : null;
     }
 
     /** Relative to the app; outside it, from the `vendor/<vendor>/<package>/` folder, else nothing. */

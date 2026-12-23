@@ -111,10 +111,16 @@ gaps.
 - The site is the first backtrace frame outside `vendor/laravel/framework/` and Mapit. A package route reports the
   package's own route file (decision 2). Up to three further app frames are kept as `registered_via`. The entry script
   (`artisan`) is never a site.
-- A route made by a macro is registered where the macro is **called**; the line in the macro's body goes to
-  `registered_via` when it is in the app. The first frame alone would give the body, so the frames up to the router's
-  `macroCall()` are passed over (checked in Laravel 11.57.2, 12.77.0 and 13). This is how `Route::resource()` is
-  already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- A route written in a macro's body is registered where the macro is **called**; the lines in the body go to
+  `registered_via` when they are in the app. The first frame alone would give the body, so the frames that fall inside
+  the macro's body (its file and line range, from reflection; the name is read from the arguments of the router's
+  `macroCall()`) are passed over. Inner closures of the body are inside that range. This is how `Route::resource()`
+  is already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- A route written in a closure that the caller passes to a macro (`Route::localized(function () { ... })`) is outside
+  the body and keeps its **own** line, with the call in `registered_via` (coordinator's call while building, 2026-12-23;
+  one call line for a whole group would not say where a route is). This also holds when the macro and the call are in
+  one file, and for code in another file that the body calls. When the body cannot be located, every line up to
+  `macroCall()` is passed over, so the route takes the call line.
 - `registered_in_vendor` and `registered_package` say who **registered** the route. `vendor` and `package` keep their
   meaning (ADR 0006): whose code **handles** it. The two differ when a package's route file names an app controller, or
   an app loop names a package's, so the plan's `package` key for the first was renamed.
