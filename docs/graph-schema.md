@@ -503,9 +503,12 @@ An edge outside this table is a bug, not an extension: add it here first.
 
 ### Queries that bypass models (ADR 0038)
 
-**Planned.** Specified by [ADR 0038](decisions/0038-db-query-tracking.md); no code writes any of this yet, so a scan
-is unchanged. A query through the `DB` facade, an injected connection, the query builder or raw SQL is a `reads` or
-`writes` edge from the actor to the `table`. All of it is additive, so `schema_version` stays 1.
+Specified by [ADR 0038](decisions/0038-db-query-tracking.md). A query through the `DB` facade, an injected
+connection, the query builder or raw SQL is a `reads` or `writes` edge from the actor to the `table`. All of it is
+additive, so `schema_version` stays 1.
+
+**Built so far:** query builder calls on a literal table name (`via: query-builder`, `table_via: literal`). Class
+constants, raw SQL and the unresolved entries below are planned.
 
 | Edge meta | Values |
 |---|---|
