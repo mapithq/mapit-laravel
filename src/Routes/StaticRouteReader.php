@@ -386,8 +386,12 @@ final class StaticRouteReader
                 $kept[$use->var->name] = $this->variables[$use->var->name];
             }
         }
-        $this->scoped(function () use ($closure, $file, $ctx, $kept): void {
+        // A closure that takes a variable by reference can run once per iteration of a loop around it and hand
+        // the variable on: its `if` arms then stay in order, as in the loop.
+        $byReference = $this->loops > 0 && array_filter($closure->uses, static fn ($use): bool => $use->byRef) !== [];
+        $this->scoped(function () use ($closure, $file, $ctx, $kept, $byReference): void {
             $this->variables = $kept;
+            $this->loops = $byReference ? 1 : 0;
             $this->walk($closure->stmts, $file, $ctx);
         });
     }
@@ -524,6 +528,9 @@ final class StaticRouteReader
      */
     private function walk(array $stmts, string $file, array $ctx): void
     {
+        // A label is a place a `goto` can jump back to: the statements of this list can run again, as in a loop.
+        $labelled = array_filter($stmts, static fn ($stmt): bool => $stmt instanceof Stmt\Label) !== [];
+        $labelled && $this->loops++;
         foreach ($stmts as $stmt) {
             if ($stmt instanceof Stmt\Expression) {
                 $this->walkExpr($stmt->expr, $file, $ctx);
@@ -552,6 +559,7 @@ final class StaticRouteReader
                 $this->branch--;
             }
         }
+        $labelled && $this->loops--;
     }
 
     /**
@@ -567,7 +575,7 @@ final class StaticRouteReader
         $elseifs = count($if->elseifs);
         $chain = $file.':'.$if->getStartFilePos();
         // Each arm starts from the variables as they were before the `if`: an assignment in one arm is not seen by
-        // the next, which is never run after it. Inside a loop one iteration can run an arm and a later one
+        // the next, which is never run after it. Inside a loop (or after a `goto` label) one iteration can run an arm and a later one
         // another, so there the arms stay in order and each sees what the arms before it assigned.
         $before = $this->variables;
         $apart = $this->loops === 0;

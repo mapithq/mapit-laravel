@@ -869,3 +869,84 @@ it('keeps a chain assigned in a loop inside an arm when the other arm reads it',
     expect($ids)->toContain('route:GET:/p/e', 'route:GET:/p/z', 'route:GET:/q/z')
         ->and($ids)->not->toContain('route:GET:/q/e');
 });
+
+it('keeps the arms of an if in order in a closure that takes a variable by reference inside a loop', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        foreach ([1, 2] as $i) {
+            Route::middleware('web')->group(function () use (&$r, $i) {
+                if ($i === 1) {
+                    $r = Route::prefix('q');
+                } else {
+                    $r->group(base_path('routes/a.php'));
+                }
+            });
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    // The closure runs once per iteration: the first one assigns `q`, the second one reads it.
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/p/orders/{order}/approve', 'route:POST:/q/orders/{order}/approve');
+});
+
+it('keeps the arms of an if in order in code that a goto can run again', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        $n = 0;
+        start:
+        $n++;
+        if ($n === 1) {
+            $r = Route::prefix('q');
+            goto start;
+        } else {
+            $r->group(base_path('routes/a.php'));
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/p/orders/{order}/approve', 'route:POST:/q/orders/{order}/approve');
+});
+
+it('reads the arms of an if apart in a provider method called inside a loop, which starts with fresh variables', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => <<<'PHP'
+        <?php
+
+        namespace App\Providers;
+
+        use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+        use Illuminate\Support\Facades\Route;
+
+        class RouteServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->routes(function () {
+                    foreach ([1, 2] as $i) {
+                        $this->mapOrderRoutes();
+                    }
+                });
+            }
+
+            protected function mapOrderRoutes(): void
+            {
+                $r = Route::prefix('p');
+                if (config('shop.beta')) {
+                    $r = Route::prefix('q');
+                } else {
+                    $r->group(base_path('routes/a.php'));
+                }
+            }
+        }
+        PHP,
+        'routes/a.php' => conditionRouteFile("Route::post('/orders/{order}/approve', fn () => 1);"),
+    ]);
+
+    // Each call has its own `$r`: the else arm never sees `q`, so `q/orders/...` has no code path.
+    expect(array_keys(conditionOf($graph)))->toContain('route:POST:/p/orders/{order}/approve')
+        ->and(array_keys(conditionOf($graph)))->not->toContain('route:POST:/q/orders/{order}/approve');
+});
