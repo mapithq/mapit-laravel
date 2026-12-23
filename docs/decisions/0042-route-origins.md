@@ -1,6 +1,7 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted (the `--host` part; route origin tracing and the static fallback are added with their code)
+Status: accepted. `--host` and the static fallback are built; route origins (layers 1 to 3 and `may_be_generated`, in the
+last amendment) are not built yet.
 
 ## Context
 
@@ -87,3 +88,85 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 - `schema_version` stays 1.
 - The fallback can add a file that did load when its routes could not be matched to the router's by id, name or action
   (known issue R18). Such routes carry the mark, so they can be told apart.
+
+## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
+
+Not built yet. This fixes the contract for the code that follows; the keys are in
+[graph-schema.md](../graph-schema.md), "Route origins". Until that code lands a scan is unchanged.
+
+A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
+array, a glob over route files, a package, a macro. Mapit does **not** read seeders, migrations or data files to build
+routes. In runtime mode the booted router is the truth; Mapit records where each route was registered and explains the
+gaps.
+
+### Layer 1: runtime origin capture
+
+- `Routes\TracingRouteCollection` extends Laravel's `RouteCollection` and records a backtrace (arguments ignored) in
+  `add()`, keyed by the `Route` object, since a name is set after `add()`. Every registration in Laravel 11, 12 and 13
+  ends there. Routes already in the router are copied with `getRoutes()` and `add()`, never from protected arrays.
+- It is installed only in a console run of `mapit:scan`, `mapit:doctor` or `mapit:impact`, read from `argv` (decision 1:
+  no env variable). Never in a web request, a queue worker or another command. A `--host` child runs `mapit:scan`, so it
+  traces too.
+- The site is the first backtrace frame outside `vendor/laravel/framework/` and Mapit. A package route reports the
+  package's own route file (decision 2). Up to three further app frames are kept as `registered_via`. The entry script
+  (`artisan`) is never a site.
+- A route made by a macro is registered where the macro is **called**; the line in the macro's body goes to
+  `registered_via` when it is in the app. The first frame alone would give the body, so the frames up to the router's
+  `macroCall()` are passed over (checked in Laravel 11.57.2, 12.77.0 and 13). This is how `Route::resource()` is
+  already located, and it keeps an app route made by a package's macro (`Route::inertia()`) in the app's file.
+- `registered_in_vendor` and `registered_package` say who **registered** the route. `vendor` and `package` keep their
+  meaning (ADR 0006): whose code **handles** it. The two differ when a package's route file names an app controller, or
+  an app loop names a package's, so the plan's `package` key for the first was renamed.
+- A route with no frame before the entry script, such as `withRouting(health:)`, gets `registered_by: framework` and no
+  `registered_at` (decision 7).
+- A runtime route the static reader did not find takes its registration site as the node's `file` / `line`; the action's
+  location stays on `handled_by` (decision 3). Such a route is kept even with no action location. Today its node has no
+  `file` at all. A route with `vendor` or `registered_in_vendor` still has none: a node's `file` means the app's own
+  code, and the doctor and the static fallback rely on it. Its site is in `registered_at` only.
+- With a route cache nothing is registered, so nothing is traced: `metadata.route_origins.mode` is `cached` and the
+  doctor says to run `php artisan route:clear` (`low`). Mapit never clears the cache.
+- A route added before the collection was installed, or after something else replaced it, has no origin and is counted
+  in `untraced`. It is never guessed.
+- A site outside the app root is written from its `vendor/<vendor>/<package>/` folder, else not written. No absolute
+  path reaches the graph.
+
+### Layer 2: runtime against static
+
+- A booted route with no static match by id or by the fallback is `dynamic`: "the static reader did not find it". That is
+  not proof that it is generated (a module provider or an unreadable `if` also causes it). A route that a package or the
+  framework registered is not marked.
+- `metadata.route_sites` groups those routes by site, the largest first. A route counts at the classified site (layer 3)
+  that its `registered_at` or, failing that, its `registered_via` names, else at its `registered_at`. So the routes of
+  files that a `glob()` loop requires count at the `require`.
+
+### Layer 3: static classification of registration sites
+
+- A `foreach`, `each()` or `array_map()` that registers routes from the loop variable, `Route::{$expr}`, or a `require`
+  of a non-literal path is a site. A pure `Routes\RouteSites` classifies what it loops over: `database`, `config`,
+  `array`, `files`, `data_file`, `package`, `macro`, `attributes`, `folio`, else `unknown`.
+- A site's line is the line of the call that registers (`Route::...`, a macro call, `require`), not of the loop: that is the line a
+  backtrace sees, so the static and the runtime entry for one site can be joined.
+- Guards around a site (`Schema::hasTable()`, `try`) are recorded as written and never evaluated.
+- No edge type fits a table that feeds routes, so it is meta only (decision 4): `feeds_routes` on the table node,
+  `generated_from` on the route. A new edge type waits for the next schema change.
+- Expanding a literal `glob()` over the app's own route files in static mode is a later change (decision 5).
+
+### Names that may be generated
+
+- When `metadata.route_sites` has a site with a `kind` (`unknown` included), a route name with no route gets
+  `target.reason: may_be_generated` and `target.site`: the first such site in `route_sites`. It replaces
+  `computed_no_route`.
+- Order of reasons: `may_be_generated`, then `group_not_registered`, then `no_route_anywhere`. The last two come with
+  later plans.
+- The doctor reports such a name as `low` (decision 6), naming the source to check. With `route_origins.mode: cached`
+  every missing name gets the route-cache hint instead.
+
+### Consequences
+
+- A literal `route()` to a name that is really missing is `low`, not `high`, in an app with a generating site. The
+  runtime router is the truth for its environment; the message says which source to check.
+- One backtrace per route. The cost is measured with the code.
+- Routes of one loop now share a `file` and `line`. `variants` (ADR 0034) must keep grouping by the static reader's
+  definition, not by the registration site, or unnamed routes of one loop would become variants of one another.
+- App routes the static reader did not find gain a `file`, so the doctor checks that only look at the app's own routes
+  start to include them.
