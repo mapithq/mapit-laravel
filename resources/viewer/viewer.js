@@ -37,9 +37,12 @@ const META_TEXT = {
   casts: 'Casts', interface: 'Interface', slug: 'Slug', model: 'Model', path: 'Path', features: 'Features', tasks: 'Tasks',
   authorize: 'Authorize', guarded: 'Guarded', morph_to: 'Morph relations', broadcasts: 'Broadcasts', method_guessed: 'HTTP verb guessed',
   livewire: 'Livewire component', filament: 'Filament', layout: 'Layout', sections: 'Sections', roles: 'Roles', group: 'Group',
-  plain_php: 'Plain PHP view (not scanned)', not_registered_at_runtime: 'Not registered in this run', not_registered_reason: 'Why it is not registered', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
+  condition_conflict: 'Conditions that may contradict each other', plain_php: 'Plain PHP view (not scanned)', not_registered_at_runtime: 'Not registered in this run', not_registered_reason: 'Why it is not registered', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
 };
 const plainValue = value => value === true ? 'yes' : value === false ? 'no' : text(value);
+/* A route read under a condition and under its negation: both, with the line of each `if`, in one sentence. */
+const conflictText = c => `${c.condition} (${c.site.file}:${c.site.line}) and ${c.negation} (${c.negation_site.file}:${c.negation_site.line})`;
+const metaValue = (key, value) => key === 'condition_conflict' && value && value.site && value.negation_site ? conflictText(value) : plainValue(value);
 
 const nodes = new Map(data.nodes.map(n => [n.id, n]));
 const out = new Map(), inc = new Map();
@@ -593,7 +596,7 @@ function metaSections(n) {
     if (configKeys) parts.push(...section('Config keys', el('ul', {}, configKeys.map(k => el('li', {}, el('code', {}, k))))));
   }
   const known = Object.entries(meta).filter(([k]) => k in META_TEXT), advanced = Object.entries(meta).filter(([k]) => !(k in META_TEXT));
-  if (known.length) parts.push(...section('Details', grid(['Name', 'Value'], known.map(([k, v]) => [META_TEXT[k], plainValue(v)]))));
+  if (known.length) parts.push(...section('Details', grid(['Name', 'Value'], known.map(([k, v]) => [META_TEXT[k], metaValue(k, v)]))));
   if (advanced.length) parts.push(el('details', { class: 'advanced' }, el('summary', {}, 'Advanced (internal fields)'), grid(['Key', 'Value'], advanced.map(([k, v]) => [k, plainValue(v)]))));
   return parts;
 }

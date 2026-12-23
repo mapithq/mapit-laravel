@@ -122,3 +122,11 @@ it('hides only script elements that lead nowhere, so a link with a tracking hand
     expect($html)->toContain("e.type === 'navigates_to' || e.type === 'submits_to'")
         ->and($html)->toContain('data.nodes.filter(n => isScriptButton(n.id)).length');
 });
+
+it('writes the conditions that may contradict each other as one sentence, not raw JSON', function () {
+    $html = (new HtmlWriter)->render('{"nodes":[],"edges":[],"metadata":{}}', '/app');
+
+    expect($html)->toContain("condition_conflict: 'Conditions that may contradict each other'")
+        ->and($html)->toContain('const conflictText')
+        ->and($html)->toContain('metaValue(k, v)');
+});
