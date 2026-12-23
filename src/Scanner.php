@@ -114,6 +114,11 @@ final class Scanner
             if ($extractor instanceof RouteExtractor) {
                 $reason = $extractor->fallbackReason();
                 $mode = $reason === null ? ['scan_mode' => 'runtime'] : ['scan_mode' => 'static', 'fallback_reason' => $reason];
+                // A static scan boots nothing, so no route has a registration site.
+                $origins = $reason === null ? $extractor->originsReport() : ['mode' => 'static', 'untraced' => 0];
+                if ($origins !== null) {
+                    $mode['route_origins'] = $origins;
+                }
                 if ($reason === null && $extractor->fallbackReport()['files'] > 0) {
                     $mode['route_fallback'] = $extractor->fallbackReport();
                 }

@@ -33,6 +33,7 @@ reasoning behind the main choices is in
 | `scan_mode` | string | Where routes came from: `runtime` (the booted router) or `static` (`routes/*.php` only, so package routes are missing). |
 | `fallback_reason` | string | Only when `scan_mode` is `static`: why the router was not used. |
 | `route_fallback` | object | Only when a runtime scan read a route file from the code because the router did not register it (ADR 0042, amendment): `files` and `routes` added. Absent when nothing was added or with `--no-static-fallback`. |
+| `route_origins` | object | How registration sites were traced, `{mode, untraced}` (ADR 0042): see "Route origins". Absent from a runtime scan that traced nothing and found no route cache. |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
 | `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query` is planned, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
@@ -413,14 +414,16 @@ and has no `..`: some Inertia versions send a bare `settings` elsewhere. A relat
 keeps `via: url-pattern` and adds `href`, `relative` and `base_route` (`via: assumed-root` and no `base_route` when no
 route is known for the page).
 
-### Route origins (ADR 0042; not emitted yet)
+### Route origins (ADR 0042)
 
-The keys the route origins work adds. **No scan writes them yet**: each comes with the change that implements it, and
-until then a scan is unchanged. All are optional and added, so `schema_version` stays 1.
+The keys of the route origins work, all optional and added, so `schema_version` stays 1. **Written today:**
+`registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`, `registered_by` and
+`metadata.route_origins`. The others (`dynamic`, `generated_from`, `feeds_routes`, `route_sites` and
+`may_be_generated`) are **not emitted yet**: each comes with the change that implements it.
 
 | Where | Key | Notes |
 |---|---|---|
-| `route` node | `registered_at` | `{file, line}` of the call that registered the route, outside the framework and Mapit; for a macro, the line that calls it. Runtime mode. For a `dynamic` route without `vendor` it is also the node's `file` and `line` |
+| `route` node | `registered_at` | `{file, line}` of the call that registered the route, outside the framework and Mapit; for a route written in a macro's body, the line that calls the macro (a route in a closure passed to the macro keeps its own line). Runtime mode. For a route the static reader did not find, without `vendor` and not registered in a package, it is also the node's `file` and `line` |
 | `route` node | `registered_via` | up to three further app frames as `{file, line}`, nearest first |
 | `route` node | `registered_in_vendor` | `true` when `registered_at` is in a package, `false` when it is in the app |
 | `route` node | `registered_package` | `<vendor>/<package>` of a `registered_at` in a package. Not `package`, which comes with `vendor` and names the package that **handles** the route. A route registered in a package has no `file` / `line` |
@@ -428,7 +431,7 @@ until then a scan is unchanged. All are optional and added, so `schema_version` 
 | `route` node | `dynamic` | `true`: a booted route the static reader did not find, unless a package or the framework registered it |
 | `route` node | `generated_from` | `{kind: database, table}` for a route from a site that reads a table |
 | `table` node | `feeds_routes` | the `file:line` of each site that registers routes from the table, sorted |
-| `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin |
+| `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin. Absent when nothing traced and nothing is cached |
 | `metadata` | `route_sites` | registration sites that generate routes, one object each, as below |
 | `metadata.unresolved[].target` | `reason`, `site` | `reason: may_be_generated` for a missing route name when a site has a `kind`; `site` is `{file, line, kind}`. It comes before every other route reason |
 

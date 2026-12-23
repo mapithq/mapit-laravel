@@ -20,6 +20,9 @@ use Throwable;
  */
 final class RuntimeRouteReader
 {
+    /** @var array{mode: string, untraced: int}|null */
+    private ?array $originsReport = null;
+
     public function __construct(
         private readonly Router $router,
         private readonly string $basePath,
@@ -27,7 +30,16 @@ final class RuntimeRouteReader
         private readonly ?HostRoutes $hosts = null,
         /** The static fallback (ADR 0042); on unless the caller passes `StaticFallback::off()`. */
         private readonly StaticFallback $fallback = new StaticFallback,
+        /** Where each route was registered; null, or not installed, when nothing traced (ADR 0042). */
+        private readonly ?RouteOrigins $origins = null,
+        private readonly bool $routesCached = false,
     ) {}
+
+    /** @return array{mode: string, untraced: int}|null `metadata.route_origins` of the last `read()`; null when nothing traced */
+    public function originsReport(): ?array
+    {
+        return $this->originsReport;
+    }
 
     /** @return array{files: int, routes: int} what the last `read()` added from route files the router did not register */
     public function fallbackReport(): array
@@ -57,13 +69,20 @@ final class RuntimeRouteReader
         $actions = array_map(fn (Route $route): RouteAction => $this->action($route), $routes);
         $matches = $this->matches($routes, $actions, $byId, $static);
         $definitions = [];
+        $untraced = 0;
 
         foreach ($routes as $i => $route) {
-            $definition = $this->definition($route, $groups, $actions[$i], $matches[$i]['match'], $matches[$i]['exact']);
+            $origin = $this->origins?->of($route);
+            $untraced += $origin === null ? 1 : 0;
+            $definition = $this->definition($route, $groups, $actions[$i], $matches[$i]['match'], $matches[$i]['exact'], $origin);
             if ($definition !== null) {
                 $definitions[] = $definition;
             }
         }
+
+        $this->originsReport = $this->routesCached || $this->origins?->installed()
+            ? ['mode' => $this->routesCached ? 'cached' : 'traced', 'untraced' => $untraced]
+            : null;
 
         return $this->fallback->add($static, $this->hosts?->merge($definitions) ?? $definitions);
     }
@@ -136,8 +155,9 @@ final class RuntimeRouteReader
     /**
      * @param  list<string>  $groups
      * @param  bool  $exact  the static route has this route's id (else it came from the fallback, or there is none)
+     * @param  array<string, mixed>|null  $origin  where the route was registered
      */
-    private function definition(Route $route, array $groups, RouteAction $action, ?RouteDefinition $match, bool $exact): ?RouteDefinition
+    private function definition(Route $route, array $groups, RouteAction $action, ?RouteDefinition $match, bool $exact, ?array $origin): ?RouteDefinition
     {
         $uri = RouteDefinition::normalizeUri($route->uri());
         $methods = RouteDefinition::normalizeMethods($route->methods());
@@ -150,16 +170,20 @@ final class RuntimeRouteReader
         // A route nobody in the app parsed: a package or framework route, or an app route the
         // static reader could not read. Without an action location there is nothing to cite.
         // Only a match by id says the app defines it; the fallback never clears the vendor flag.
+        // A registration site in the app is a location too.
+        $site = ($origin['registered_in_vendor'] ?? null) === false ? $origin['registered_at'] : null;
         $vendor = null;
         if (! $exact) {
-            if ($match === null && $action->file === null) {
+            if ($match === null && $action->file === null && $site === null) {
                 return null;
             }
             $vendor = $action->file === null ? null : $this->vendorOf($action->file);
         }
+        // A node's `file` means the app's own code, so a route a package handles keeps none.
+        $site = $match === null && $vendor === null ? $site : null;
 
-        $file = $match?->file ?? $action->file;
-        $line = $match?->line ?? $action->line;
+        $file = $match?->file ?? $site['file'] ?? $action->file;
+        $line = $match?->line ?? $site['line'] ?? $action->line;
         if ($file === null || $line === null) {
             return null; // no location to cite as evidence
         }
@@ -193,13 +217,15 @@ final class RuntimeRouteReader
         return new RouteDefinition(
             $methods, $match?->uriUnreadable ? $match->uri : $uri, $match !== null ? $match->domain : $domain,
             $route->getName(), $action, array_values($middleware),
-            $match?->file, $match?->line, $snippet,
+            $match?->file ?? $site['file'] ?? null, $match?->line ?? $site['line'] ?? null, $snippet,
             $vendor !== null, $vendor['package'] ?? null,
             $match?->domainSource, $match?->prefixSource, $match?->uriUnreadable ?? false,
             // The condition a route was read under is the static reader's; only a match by id says it is this route.
             condition: $exact ? $match?->condition : null, branch: $exact ? $match?->branch : null,
             conditionSite: $exact ? $match?->conditionSite : null, conditionKind: $exact ? $match?->conditionKind : null,
             definedAt: $match?->definedAt,
+            origin: $origin,
+            atRegistration: $site !== null,
         );
     }
 
