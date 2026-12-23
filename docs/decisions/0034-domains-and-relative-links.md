@@ -240,6 +240,13 @@ error. A method called in a loop with none of those has its own variables, so it
 an invented path (`q/...` in the example) are no longer listed; no route a code path reads is dropped. `switch` and
 `try` blocks are still read in order (known issue R21 covers what that can still give).
 
+The chain a variable held before an `if` that an arm assigns again is kept for after the `if` (as `after-if`, under the
+negated condition). The arm itself does not read that copy: inside it the variable is the one the arm assigned. Before,
+`if (a()) { $r = Route::prefix('q'); $r->group('a.php'); }` also read `a.php` under `p` and `! (a()) && a()`, a path no
+code takes (an `elseif` arm gave `! (b) && b`). Only the invented path is no longer listed.
+Where the assignment may not run (inside a `switch` or `try` in the arm) or the arm may run again (a loop, a `goto`, an
+included file), the copy is still read in the arm, as before: a route that may be reachable is never dropped.
+
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
 line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so
