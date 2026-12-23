@@ -637,3 +637,208 @@ it('drops the else of an if nested in the same condition, and keeps it for a cha
 
     expect(conditionRouteIds($graph))->toBe(['route:GET:/four/x', 'route:GET:/one/x', 'route:GET:/three/x']);
 });
+
+it('keeps the file of the else arm when an arm assigned the variable', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                $r = Route::prefix('p');
+                if (config('a')) {
+                    if (config('c')) {
+                        $r = Route::prefix('q');
+                    }
+                    $r->group(base_path('routes/a.php'));
+                } else {
+                    $r->group(base_path('routes/b.php'));
+                }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+        'routes/b.php' => conditionRouteFile("Route::view('/b', 'b');"),
+    ]);
+
+    // The `else` arm sees `$r` as it was before the `if`, not as the first arm left it.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/p/a', 'route:GET:/p/b', 'route:GET:/q/a'])
+        ->and($graph->node('route:GET:/p/b')->meta['condition'])->toBe("! (config('a'))");
+});
+
+it('keeps both sides of a nested condition that is not one answer', function (string $body, array $extra, array $expected) {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider($body),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+        ...$extra,
+    ]);
+
+    expect(conditionRouteIds($graph))->toBe($expected);
+})->with([
+    'a variable reassigned between nested ifs' => [<<<'PHP'
+            $f = true;
+            if ($f) {
+                $f = false;
+                if ($f) {
+                    Route::prefix('one')->group(base_path('routes/shop.php'));
+                } else {
+                    Route::prefix('two')->group(base_path('routes/shop.php'));
+                }
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+    'a variable reused by nested loops' => [<<<'PHP'
+            foreach (['en'] as $l) {
+                if ($l) {
+                    foreach (['fr'] as $l) {
+                        if ($l) {
+                            Route::prefix('one')->group(base_path('routes/shop.php'));
+                        } else {
+                            Route::prefix('two')->group(base_path('routes/shop.php'));
+                        }
+                    }
+                }
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+    'a call that consumes what it reads' => [<<<'PHP'
+            if (session()->pull('flag')) {
+                if (session()->pull('flag')) {
+                    Route::prefix('one')->group(base_path('routes/shop.php'));
+                } else {
+                    Route::prefix('two')->group(base_path('routes/shop.php'));
+                }
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+    'an increment' => [<<<'PHP'
+            $i = 0;
+            if ($i++) {
+                if ($i++) {
+                    Route::prefix('one')->group(base_path('routes/shop.php'));
+                } else {
+                    Route::prefix('two')->group(base_path('routes/shop.php'));
+                }
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+    'a closure with its own variable' => [<<<'PHP'
+            $on = true;
+            if ($on) {
+                Route::group([], function () {
+                    $on = false;
+                    if ($on) {
+                        Route::prefix('one')->group(base_path('routes/shop.php'));
+                    } else {
+                        Route::prefix('two')->group(base_path('routes/shop.php'));
+                    }
+                });
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+    'a route file that reuses the name of a provider variable' => [<<<'PHP'
+            $on = true;
+            if ($on) {
+                Route::prefix('p')->group(base_path('routes/own.php'));
+            }
+    PHP, ['routes/own.php' => conditionRouteFile('$on = false;', "if (\$on) { Route::view('/one', 'x'); } else { Route::view('/two', 'x'); }")], ['route:GET:/p/one', 'route:GET:/p/two']],
+    'a call that changes' => [<<<'PHP'
+            if (now()) {
+                if (now()) {
+                    Route::prefix('one')->group(base_path('routes/shop.php'));
+                } else {
+                    Route::prefix('two')->group(base_path('routes/shop.php'));
+                }
+            }
+    PHP, [], ['route:GET:/one/x', 'route:GET:/two/x']],
+]);
+
+it('keeps the else of a mapper whose parameter shadows an outer variable', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => <<<'PHP'
+        <?php
+
+        namespace App\Providers;
+
+        use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+        use Illuminate\Support\Facades\Route;
+
+        class RouteServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->routes(function () {
+                    $on = true;
+                    if ($on) {
+                        $this->mapShopRoutes(false);
+                    }
+                });
+            }
+
+            protected function mapShopRoutes(bool $on): void
+            {
+                if ($on) {
+                    Route::prefix('one')->group(base_path('routes/shop.php'));
+                } else {
+                    Route::prefix('two')->group(base_path('routes/shop.php'));
+                }
+            }
+        }
+        PHP,
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/one/x', 'route:GET:/two/x']);
+});
+
+it('drops a nested contradiction of the one-answer forms and keeps the rest', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) {
+                    if (! config('a')) {
+                        Route::prefix('neg')->group(base_path('routes/shop.php'));
+                    }
+                }
+                if (config('mode') === 'live') {
+                    if (config('mode') !== 'live') {
+                        Route::prefix('cmp')->group(base_path('routes/shop.php'));
+                    }
+                    if (config('mode') === 'beta') {
+                        Route::prefix('other')->group(base_path('routes/shop.php'));
+                    }
+                }
+                if (app()->environment('local')) {
+                    if (! app()->environment('local')) {
+                        Route::prefix('env')->group(base_path('routes/shop.php'));
+                    }
+                }
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // `neg`, `cmp` and `env` need a condition and its negation; `other` is a different comparison.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/other/x']);
+});
+
+it('compares the whole condition, not the text it is shortened to for display', function () {
+    $long = str_repeat('k', 210);
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<PHP
+                if (config('{$long}1')) {
+                    if (config('{$long}2')) {
+                        Route::prefix('one')->group(base_path('routes/shop.php'));
+                    } else {
+                        Route::prefix('two')->group(base_path('routes/shop.php'));
+                    }
+                }
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // The two keys differ only after the 200th character: they are two conditions.
+    expect(conditionRouteIds($graph))->toBe(['route:GET:/one/x', 'route:GET:/two/x']);
+});
+
+it('keeps a chain held under another condition when an if on the same line assigns the variable again', function () {
+    $graph = conditionScanTemp([
+        'app/Providers/RouteServiceProvider.php' => conditionProvider(<<<'PHP'
+                if (config('a')) { $r = Route::prefix('p'); } if (config('b')) { if (config('c')) { $r = Route::prefix('q'); } }
+                $r->group(base_path('routes/shop.php'));
+        PHP),
+        'routes/shop.php' => conditionRouteFile("Route::view('/x', 'x');"),
+    ]);
+
+    // Same file, line and branch, another condition: the chain of the first `if` is not the one held before the second.
+    $p = $graph->node('route:GET:/p/x')->meta;
+    expect($p['condition'])->toBe("config('a')")->and($p['branch'])->toBe('if')
+        ->and($graph->node('route:GET:/q/x')->meta['condition'])->toBe("config('b') && config('c')");
+});

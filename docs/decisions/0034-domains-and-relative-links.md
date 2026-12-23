@@ -221,11 +221,18 @@ sides, which it was not before. In runtime mode a booted route that matches a st
 A chain a variable held before an `if` assigned it again is read under the outer conditions it was made under and the
 negation of the `if`: `config('a') && ! (config('b'))`. Before, a chain that already had outer conditions (a mapper
 called under `if (x())`) lost the negation and was recorded as `x()` alone. A read whose conditions hold a condition
-and its negation (`x() && ! (x())`, by text) cannot run and is not a route: it is dropped. Nothing is evaluated, so
-the same text twice is taken as one answer; a call known to answer differently each time (`rand()`, `random_int()`,
-`now()`, `time()`, `Str::random()`, `Lottery`) is the exception, and both sides are kept. A call of the app
-(`shop_enabled()`) is taken as giving one answer within a request. `! x()` and `x()` are not told apart from
-`! (x())`, only the form Mapit writes itself is.
+and its negation cannot run and is dropped, but only for a condition that is the same answer wherever it is read, and
+when unsure the route is kept (a route shown that cannot run costs less than one missing that can). The forms: a
+function or a static method with no arguments, a `$this->method()` with none (both from one file), `config()` or
+`env()` with literal arguments, or `app()->environment('literal')`, optionally negated with `!` or compared with `==`,
+`===`, `!=` or `!==` to a literal. Anything with another `$variable` (it may have changed between the two reads: a
+parameter that shadows one, a loop variable, `$i++`), a call on a call (`session()->pull('flag')`), and a call that changes
+(`now()`, `time()`, `random_int()`, `Str::random()`, `Lottery`) is not one, and both sides stay. The condition is
+compared by its whole source text, never the display text shortened to 200 characters. Nothing is evaluated: `x()` and
+`! x()` are told apart by the operator, `x()` and `! (x())` by Mapit's own negation.
+
+Each arm of an `if` reads a group variable as it was before the `if`; an assignment in one arm is not seen by the next, and after
+the `if` the variable holds the chains of the arms that assigned it (with the chain from before, marked `after-if`).
 
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
