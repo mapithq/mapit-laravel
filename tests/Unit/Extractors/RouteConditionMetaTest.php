@@ -721,3 +721,151 @@ it('negates the condition of an else arm for the chain held before the if', func
 
     expect(conditionOf($graph)['route:GET:/p/x'])->toBe(["config('a') && config('b')", 'after-if']);
 });
+
+/** @param  array<string, string>  $routes  file => the lines of one route file */
+function ifArmScan(string $body): Graph
+{
+    return conditionScanTemp(['routes/web.php' => conditionRouteFile($body)]);
+}
+
+it('does not read the else arm of an if under the chain the then arm assigned', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('orders');
+    if (config('shop.beta')) {
+        $r = Route::prefix('beta');
+        $r->post('/{order}/approve', fn () => 1);
+    } else {
+        $r->post('/{order}/cancel', fn () => 1);
+    }
+    $r->get('/', fn () => 1);
+    PHP);
+
+    // `beta/.../cancel` would need `config('shop.beta') && ! (config('shop.beta'))`: no code path reads it.
+    expect(conditionOf($graph))->toBe([
+        'route:GET:/beta' => ["config('shop.beta')", 'if'],
+        'route:GET:/orders' => ["! (config('shop.beta'))", 'after-if'],
+        'route:POST:/beta/{order}/approve' => ["config('shop.beta')", 'if'],
+        'route:POST:/orders/{order}/approve' => ["! (config('shop.beta')) && config('shop.beta')", 'if'],
+        'route:POST:/orders/{order}/cancel' => ["! (config('shop.beta'))", 'else'],
+    ]);
+});
+
+it('does not read the else arm under a chain an inner if of the then arm assigned', function () {
+    $graph = conditionScanTemp([
+        'routes/web.php' => conditionRouteFile(<<<'PHP'
+        $r = Route::prefix('p');
+        if (config('a')) {
+            if (config('c')) {
+                $r = Route::prefix('q');
+            }
+            $r->group(base_path('routes/a.php'));
+        } else {
+            $r->group(base_path('routes/b.php'));
+        }
+        PHP),
+        'routes/a.php' => conditionRouteFile("Route::view('/a', 'a');"),
+        'routes/b.php' => conditionRouteFile("Route::view('/b', 'b');"),
+    ]);
+
+    expect(conditionOf($graph))->toBe([
+        'route:GET:/p/a' => ["config('a') && ! (config('c'))", 'after-if'],
+        'route:GET:/p/b' => ["! (config('a'))", 'else'],
+        'route:GET:/q/a' => ["config('a') && config('c')", 'if'],
+    ]);
+});
+
+it('does not read an elseif or else arm under a chain an earlier arm assigned', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        $r = Route::prefix('q');
+    } elseif (config('b')) {
+        $r->get('/eb', fn () => 1);
+        $r = Route::prefix('s');
+    } else {
+        $r->get('/ee', fn () => 1);
+    }
+    $r->get('/z', fn () => 1);
+    PHP);
+
+    $ids = array_keys(conditionOf($graph));
+    expect($ids)->toContain('route:GET:/p/eb', 'route:GET:/p/ee', 'route:GET:/p/z', 'route:GET:/q/z', 'route:GET:/s/z')
+        ->and($ids)->not->toContain('route:GET:/q/eb', 'route:GET:/q/ee', 'route:GET:/s/ee');
+});
+
+it('keeps the chain held before an if with no else, and the chain the if assigned', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        $r = Route::prefix('q');
+    }
+    $r->get('/z', fn () => 1);
+    PHP);
+
+    expect(conditionOf($graph))->toBe([
+        'route:GET:/p/z' => ["! (config('a'))", 'after-if'],
+        'route:GET:/q/z' => ["config('a')", 'if'],
+    ]);
+});
+
+it('keeps a variable another arm did not touch, and one an arm assigned in a switch inside it', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    $s = Route::prefix('s');
+    if (config('a')) {
+        switch (config('mode')) {
+            case 'x':
+                $r = Route::prefix('q');
+                break;
+            default:
+                $r->get('/d', fn () => 1);
+        }
+    } else {
+        $s = Route::prefix('t');
+        $r->get('/e', fn () => 1);
+    }
+    $r->get('/rz', fn () => 1);
+    $s->get('/sz', fn () => 1);
+    PHP);
+
+    $ids = array_keys(conditionOf($graph));
+    // Nothing a real arm made is dropped: both chains of each variable reach the end of the if.
+    expect($ids)->toContain('route:GET:/p/rz', 'route:GET:/q/rz', 'route:GET:/s/sz', 'route:GET:/t/sz', 'route:GET:/p/e', 'route:GET:/q/d')
+        // The else arm no longer sees `q`, which only the then arm assigns.
+        ->and($ids)->not->toContain('route:GET:/q/e');
+});
+
+it('keeps a chain an arm assigned and the other arm reads in the next loop iteration', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    foreach ([1, 2] as $i) {
+        if (config('a')) {
+            $r = Route::prefix('q');
+        } else {
+            $r->get('/in-else', fn () => 1);
+        }
+    }
+    $r->get('/after', fn () => 1);
+    PHP);
+
+    // The loop runs the then arm in one iteration and the else arm in the next: `q/in-else` is a real path.
+    expect(array_keys(conditionOf($graph)))->toContain('route:GET:/q/in-else', 'route:GET:/p/in-else', 'route:GET:/p/after', 'route:GET:/q/after');
+});
+
+it('keeps a chain assigned in a loop inside an arm when the other arm reads it', function () {
+    $graph = ifArmScan(<<<'PHP'
+    $r = Route::prefix('p');
+    if (config('a')) {
+        foreach ([1] as $i) {
+            $r = Route::prefix('q');
+        }
+    } else {
+        $r->get('/e', fn () => 1);
+    }
+    $r->get('/z', fn () => 1);
+    PHP);
+
+    $ids = array_keys(conditionOf($graph));
+    expect($ids)->toContain('route:GET:/p/e', 'route:GET:/p/z', 'route:GET:/q/z')
+        ->and($ids)->not->toContain('route:GET:/q/e');
+});

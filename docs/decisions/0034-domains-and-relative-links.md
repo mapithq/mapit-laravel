@@ -227,6 +227,14 @@ keeps the conditions it had, because the negation of the last one is then not wh
 the map shows the code as it is, so a route whose conditions hold a term and its negation (`x() && ! (x())`) is still
 listed, with the condition it was read under (known issue R21).
 
+Each arm of an `if` (`if`, `elseif`, `else`) starts from the variables as they were before the `if`: an arm never
+runs after another arm, so it does not read what that arm assigned. Before, `if (a()) { $r = Route::prefix('q'); }
+else { $r->group(...) }` read the `else` routes under `q` as well, under `a() && ! (a())`, a path no code takes. After the
+`if`, a variable holds what any arm made of it, and a variable no arm touched stays as it was. Inside a loop the arms
+stay in order, because one iteration can run an arm and the next another. Routes that were only reachable through such
+an invented path (`q/...` in the example) are no longer listed; no route a code path reads is dropped. `switch` and
+`try` blocks are still read in order (known issue R21 covers what that can still give).
+
 A condition that decides whether a route file loads is recorded with its site and kind and never evaluated: the
 existing rule that `env()`, environment and request checks are not decided stands. A runtime scan runs from the command
 line, where `$_SERVER['HTTP_HOST']` is not set and `request()` is built from the app URL, so a file guarded by a `request_host` condition is missing from it; the doctor says so

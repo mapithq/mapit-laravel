@@ -110,6 +110,9 @@ final class StaticRouteReader
     /** How many statements that hold the one being read but set no condition (`switch`, `try`, ...) are open, in the current scope. */
     private int $blocks = 0;
 
+    /** How many loops (`foreach`, `for`, `while`, `do`) hold the statement being read, in the current scope. */
+    private int $loops = 0;
+
     /** Conditions of one route that count: `meta.condition` joins at most this many, outermost first. */
     private const MAX_CONDITIONS = 3;
 
@@ -530,7 +533,9 @@ final class StaticRouteReader
                 $this->walkIf($stmt, $file, $ctx);
             } elseif ($stmt instanceof Stmt && ($loop = $this->loopCondition($stmt, $file)) !== null) {
                 $this->branch++;
+                $this->loops++;
                 $this->walk($stmt->stmts, $file, $this->withCondition($ctx, $loop));
+                $this->loops--;
                 $this->branch--;
             } elseif ($stmt instanceof Stmt) {
                 $this->branch++;
@@ -561,14 +566,59 @@ final class StaticRouteReader
         $line = $if->getStartLine();
         $elseifs = count($if->elseifs);
         $chain = $file.':'.$if->getStartFilePos();
+        // Each arm starts from the variables as they were before the `if`: an assignment in one arm is not seen by
+        // the next, which is never run after it. Inside a loop one iteration can run an arm and a later one
+        // another, so there the arms stay in order and each sees what the arms before it assigned.
+        $before = $this->variables;
+        $apart = $this->loops === 0;
+        $arms = [];
         $this->walk($if->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'if', $file, $line, null, $elseifs, $chain)));
+        $arms[] = $this->variables;
         foreach ($if->elseifs as $elseif) {
+            $apart && $this->variables = $before;
             $this->walk($elseif->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($elseif->cond, 'elseif', $file, $elseif->getStartLine(), null, $elseifs, $chain)));
+            $arms[] = $this->variables;
         }
         if ($if->else !== null) {
+            $apart && $this->variables = $before;
             $this->walk($if->else->stmts, $file, $this->withCondition($ctx, $this->conditionEntry($if->cond, 'else', $file, $line, null, $elseifs, $chain)));
+            $arms[] = $this->variables;
+        }
+        if ($apart) {
+            $this->variables = $this->mergeArms($before, $arms);
         }
         $this->branch--;
+    }
+
+    /**
+     * The variables after an `if` whose arms each started from `$before`: what any arm made of a variable, all of
+     * it (an arm that assigns keeps the chains held before the `if`, see `afterIf()`), and `$before` as it was for
+     * a variable no arm touched. Nothing an arm made is dropped; an arm that left a variable alone adds nothing.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $before
+     * @param  list<array<string, list<array<string, mixed>>>>  $arms
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function mergeArms(array $before, array $arms): array
+    {
+        $merged = $before;
+        foreach (array_unique(array_merge(...array_map('array_keys', $arms))) as $name) {
+            $chains = [];
+            foreach ($arms as $arm) {
+                // An arm that did not touch the variable still holds `$before`: its chains are already in the others, as `after-if`.
+                if (($arm[$name] ?? null) === ($before[$name] ?? null)) {
+                    continue;
+                }
+                foreach ($arm[$name] ?? [] as $chain) {
+                    $chains[serialize($chain)] = $chain;
+                }
+            }
+            if ($chains !== []) {
+                $merged[$name] = array_values($chains);
+            }
+        }
+
+        return $merged;
     }
 
     /** @return array{text: string, branch: string, file: string, line: int, kind: string}|null */
@@ -682,10 +732,10 @@ final class StaticRouteReader
     /** Runs a walk with its own variables: a method, a file or a callback does not see the caller's. */
     private function scoped(callable $walk): void
     {
-        [$variables, $branch, $blocks] = [$this->variables, $this->branch, $this->blocks];
-        [$this->variables, $this->branch, $this->blocks] = [[], 0, 0];
+        [$variables, $branch, $blocks, $loops] = [$this->variables, $this->branch, $this->blocks, $this->loops];
+        [$this->variables, $this->branch, $this->blocks, $this->loops] = [[], 0, 0, 0];
         $walk();
-        [$this->variables, $this->branch, $this->blocks] = [$variables, $branch, $blocks];
+        [$this->variables, $this->branch, $this->blocks, $this->loops] = [$variables, $branch, $blocks, $loops];
     }
 
     /** @param  array<string, mixed>  $ctx */
