@@ -160,3 +160,22 @@ it('ends on cycles and gives the same answer twice', function () {
 
     expect(impactOn($graph, 'service:App\A'))->toBe(impactOn($graph, 'service:App\A'));
 });
+
+it('shows each table of one method with its own operation and role, a write before a read', function () {
+    $job = 'job:App\J';
+    $graph = impactGraph([$job, 'table:orders', 'table:notes', 'table:lines'], [
+        [$job, EdgeType::Reads, 'table:orders', ['method' => 'get', 'operation' => 'select', 'role' => 'target', 'from_method' => 'handle']],
+        [$job, EdgeType::Writes, 'table:orders', ['method' => 'update', 'operation' => 'update', 'role' => 'target', 'from_method' => 'handle']],
+        [$job, EdgeType::Reads, 'table:notes', ['method' => 'join', 'operation' => 'select', 'role' => 'join', 'from_method' => 'handle']],
+        [$job, EdgeType::Writes, 'table:lines', ['method' => 'insert', 'operation' => 'insert', 'role' => 'target', 'from_method' => 'handle']],
+    ]);
+    $step = static function (string $table) use ($graph): string {
+        $chain = impactOn($graph, $table)['background'][0]['chain'];
+
+        return implode(' ', [$chain[0]['edge_type'], $chain[0]['operation'], $chain[0]['role']]);
+    };
+
+    expect($step('table:orders'))->toBe('writes update target')
+        ->and($step('table:notes'))->toBe('reads select join')
+        ->and($step('table:lines'))->toBe('writes insert target');
+});
