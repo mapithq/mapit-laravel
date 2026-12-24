@@ -44,7 +44,7 @@ final class ChainWalker
     ) {
         $this->locator = new ClassLocator($files);
         $this->kinds = new ClassKinds($this->locator, $files);
-        $this->analyzer = new MethodAnalyzer($this->locator, $this->kinds, new ServiceConfig($files), $inertia, ViewHelpers::of($files));
+        $this->analyzer = new MethodAnalyzer($this->locator, $this->kinds, new ServiceConfig($files), $inertia, ViewHelpers::of($files), $files);
         $this->implementations = new Implementations($files, $this->locator, $this->kinds);
     }
 
@@ -82,9 +82,16 @@ final class ChainWalker
     public function emit(string $from, ?string $fromMethod, array $findings): array
     {
         $follow = [];
+        $unread = [];
         foreach ($findings as $finding) {
             // `renders`, `navigates_to` and `authorized_by` cannot start in a service (schema section 8).
             if (! in_array(NodeType::fromId($from), $finding->type->allowedFrom(), true)) {
+                continue;
+            }
+
+            if ($finding->unresolved) {
+                $unread[] = $finding;
+
                 continue;
             }
 
@@ -117,7 +124,42 @@ final class ChainWalker
             }
         }
 
+        if ($unread !== []) {
+            $this->unresolvedQueries($from, $fromMethod, $unread);
+        }
+
         return $follow;
+    }
+
+    /**
+     * Notes on the actor the queries whose table cannot be read (ADR 0038). The map holds one
+     * query per line: a certain one first, then a write. The sites by reason are for
+     * `metadata.unresolved`, where the resolver moves them, so no reason on a shared line is lost.
+     *
+     * @param  list<Finding>  $findings
+     */
+    private function unresolvedQueries(string $from, ?string $fromMethod, array $findings): void
+    {
+        $rank = static fn (Finding $f): array => [$f->confidence !== Confidence::Certain, $f->type !== EdgeType::Writes];
+        usort($findings, static fn (Finding $a, Finding $b): int => $rank($a) <=> $rank($b));
+        $queries = $sites = $evidence = [];
+        foreach ($findings as $finding) {
+            $site = "{$finding->file}:{$finding->line}";
+            $found = $this->evidence($finding->file, $finding->line);
+            $queries[$site] ??= array_filter([
+                'from_method' => $fromMethod, 'operation' => $finding->meta['operation'], 'reason' => $finding->meta['reason'],
+            ], static fn (?string $value): bool => $value !== null);
+            $sites[$finding->meta['reason']][$site] = $found->toArray();
+            $evidence[] = $found;
+        }
+
+        // The actor's extractor added its node before its body was walked.
+        $actor = $this->graph->node($from);
+        $this->graph->addNode(new Node(
+            $from, NodeType::fromId($from), $actor?->label ?? $from, $actor?->file, $actor?->line,
+            ['unresolved_queries' => $queries, 'unresolved_query_sites' => $sites],
+            $actor?->confidence ?? Confidence::Inferred, $actor?->evidence ?? $evidence,
+        ));
     }
 
     /**

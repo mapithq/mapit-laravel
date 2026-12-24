@@ -15,9 +15,11 @@ final readonly class UnresolvedReference
 
     public const LIVEWIRE = 'livewire';
 
+    public const QUERY = 'query';
+
     /**
      * @param  list<Evidence>  $evidence
-     * @param  array{by: string, value: string, method?: string, reason?: string}|null  $target  what was looked for: a route `name`, `uri` or `action`, a `view` or a `livewire` component; `reason` when an app wrapper built the name or says why no component was found
+     * @param  array{by: string, value: string, method?: string, reason?: string}|null  $target  what was looked for: a route `name`, `uri` or `action`, a `view`, a `livewire` component, or the reason a query's `table` cannot be read; `reason` when an app wrapper built the name or says why no component was found
      */
     public function __construct(
         public string $kind,

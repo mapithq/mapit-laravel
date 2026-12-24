@@ -37,7 +37,7 @@ reasoning behind the main choices is in
 | `route_sites` | object[] | Only in a runtime scan with `dynamic` routes that have a registration site: where they were registered (ADR 0042). See "Route origins". |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
-| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query` is planned, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
+| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query`, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view` (`table` for a `query` entry), with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
 | `problems` | object[] | What `mapit:doctor` reports (ADR 0032), most severe first: `code` (`broken_link`, `missing_csrf`, `missing_auth`, `orphaned_route`, `route_file_not_loaded_at_runtime`, `route_conditions_conflict`, `unrouted_action`, `model_without_migration`, `table_without_model`, `unresolved`), `severity` (`high`, `medium`, `low`), `message`, `fix`, and when known `file`, `line` (relative, 1-based) and `node` (the node it is about). |
 
 Metadata never contains absolute paths (they would leak the user's home folder).
@@ -511,8 +511,8 @@ Specified by [ADR 0038](decisions/0038-db-query-tracking.md). A query through th
 connection, the query builder or raw SQL is a `reads` or `writes` edge from the actor to the `table`. All of it is
 additive, so `schema_version` stays 1.
 
-**Built so far:** query builder calls on a literal table name (`via: query-builder`, `table_via: literal`). Class
-constants, raw SQL and the unresolved entries below are planned.
+**Built so far:** query builder calls (`via: query-builder`) on a literal table name or a class constant of the app,
+and the unresolved entries below. Raw SQL and its `raw-sql` reason are planned.
 
 | Edge meta | Values |
 |---|---|
@@ -529,10 +529,10 @@ A query whose table cannot be read gives no edge. It is not a third confidence v
 
 | Where | What |
 |---|---|
-| actor node `meta.unresolved_queries` | map `"<file>:<line>"` to `{operation, reason, from_method}` |
+| actor node `meta.unresolved_queries` | map `"<file>:<line>"` to `{operation, reason, from_method}`; one query per line (a certain one first, then a write); no `from_method` for a closure |
 | `metadata.unresolved` | `kind: query`, `id` the actor's id, `target: {by: "table", value: <reason>}`, `evidence`; one entry per actor and reason |
 
-`reason` is `variable`, `property`, `config`, `expression` or `raw-sql`. The SQL text is never copied into `meta`.
+A connection name that cannot be read is recorded the same way, with the reason of the name. `reason` is `variable`, `property`, `config`, `expression` or `raw-sql`. The SQL text is never copied into `meta`.
 
 ## 9. Tracing (method-aware)
 

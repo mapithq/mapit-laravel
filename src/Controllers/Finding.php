@@ -23,5 +23,7 @@ final readonly class Finding
         public array $nodeMeta = [],
         /** A service method to analyse next, as [class, method]. */
         public ?array $follow = null,
+        /** A query whose table cannot be read (ADR 0038): no edge, `meta` holds `operation` and `reason`. */
+        public bool $unresolved = false,
     ) {}
 }
