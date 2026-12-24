@@ -64,6 +64,12 @@ final class RouteExtractor implements Extractor
         return $this->runtime?->originsReport();
     }
 
+    /** @return list<array{file: string, line: int, routes: int}> where the last `extract()`'s `dynamic` routes were registered */
+    public function sitesReport(): array
+    {
+        return $this->runtime?->sitesReport() ?? [];
+    }
+
     public function readsRouter(): bool
     {
         return $this->runtime !== null;
@@ -154,6 +160,7 @@ final class RouteExtractor implements Extractor
             'condition_conflict' => $route->conditionConflict,
             'variants' => $variants['variants'] ?? null,
             'variant_of' => $variants['variant_of'] ?? null,
+            'dynamic' => $route->dynamic ? true : null,
             'not_registered_at_runtime' => $route->notRegistered ? true : null,
             'not_registered_reason' => $route->notRegistered ? ($route->condition === null ? 'unknown' : 'condition') : null,
             'roles' => $this->values($certain, 'roles', 'role'),

@@ -172,6 +172,21 @@ it('adds the routes of the host runs, the first one winning, and marks them', fu
         ->and(array_column($scan['report']['host_runs'], 'new_routes', 'host'))->toBe(['panel.shop.test' => 1, 'api.shop.test' => 1]);
 });
 
+it('groups a dynamic route that only a host run read, and not one the fallback added', function () {
+    $generated = new RouteDefinition(['GET'], 'menu/reports', null, null, RouteAction::view('home'), [], 'routes/menu.php', 9, 'Route::get()',
+        origin: ['registered_at' => ['file' => 'routes/menu.php', 'line' => 9], 'registered_in_vendor' => false], dynamic: true);
+    fakeHostRuns(['panel.shop.test' => [$generated]]);
+
+    ['graph' => $graph] = scanJson($this->out, ['--host' => ['panel.shop.test']]);
+    $routes = routeNodes($graph);
+
+    expect($routes['route:GET:/menu/reports']['meta'])->toMatchArray(['dynamic' => true, 'read_with_host' => 'panel.shop.test'])
+        // `routes/panel.php` is not loaded without a real host run here, so the fallback reads it from the code.
+        ->and($routes['route:GET:/panel/orders']['meta'])->toHaveKey('not_registered_at_runtime')
+        ->and($routes['route:GET:/panel/orders']['meta'])->not->toHaveKey('dynamic')
+        ->and($graph['metadata']['route_sites'])->toBe([['file' => 'routes/menu.php', 'line' => 9, 'routes' => 1]]);
+});
+
 it('says when a host changes nothing', function () {
     fakeHostRuns(['other.shop.test' => []]);
 

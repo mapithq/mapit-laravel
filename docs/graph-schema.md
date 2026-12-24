@@ -34,6 +34,7 @@ reasoning behind the main choices is in
 | `fallback_reason` | string | Only when `scan_mode` is `static`: why the router was not used. |
 | `route_fallback` | object | Only when a runtime scan read a route file from the code because the router did not register it (ADR 0042, amendment): `files` and `routes` added. Absent when nothing was added or with `--no-static-fallback`. |
 | `route_origins` | object | How registration sites were traced, `{mode, untraced}` (ADR 0042): see "Route origins". Absent from a runtime scan that traced nothing and found no route cache. |
+| `route_sites` | object[] | Only in a runtime scan with `dynamic` routes that have a registration site: where they were registered (ADR 0042). See "Route origins". |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
 | `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query` is planned, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view`, with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
@@ -417,9 +418,9 @@ route is known for the page).
 ### Route origins (ADR 0042)
 
 The keys of the route origins work, all optional and added, so `schema_version` stays 1. **Written today:**
-`registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`, `registered_by` and
-`metadata.route_origins`. The others (`dynamic`, `generated_from`, `feeds_routes`, `route_sites` and
-`may_be_generated`) are **not emitted yet**: each comes with the change that implements it.
+`registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`, `registered_by`, `dynamic`,
+`metadata.route_origins` and, in `metadata.route_sites`, `file`, `line` and `routes`. The others (`generated_from`,
+`feeds_routes`, the other keys of a site and `may_be_generated`) are **not emitted yet**: each comes with the change that implements it.
 
 | Where | Key | Notes |
 |---|---|---|
@@ -428,7 +429,7 @@ The keys of the route origins work, all optional and added, so `schema_version` 
 | `route` node | `registered_in_vendor` | `true` when `registered_at` is in a package, `false` when it is in the app |
 | `route` node | `registered_package` | `<vendor>/<package>` of a `registered_at` in a package. Not `package`, which comes with `vendor` and names the package that **handles** the route. A route registered in a package has no `file` / `line` |
 | `route` node | `registered_by` | `framework`: no frame outside the framework before the entry script; there is no `registered_at` |
-| `route` node | `dynamic` | `true`: a booted route the static reader did not find, unless a package or the framework registered it |
+| `route` node | `dynamic` | `true`: a booted route the static reader did not find (by id or by the fallback match), unless a package or the framework registered it. It does not say the route is generated. A route with no origin is not marked when a package or the framework handles it. Never on a route the static fallback added |
 | `route` node | `generated_from` | `{kind: database, table}` for a route from a site that reads a table |
 | `table` node | `feeds_routes` | the `file:line` of each site that registers routes from the table, sorted |
 | `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin. Absent when nothing traced and nothing is cached |
@@ -439,7 +440,7 @@ A `route_sites` entry has `file`, `line` (the registering call: `Route::...`, a 
 
 | Key | Notes |
 |---|---|
-| `routes` | runtime mode: how many `dynamic` routes came from the site, by `registered_at`, then `registered_via`. Absent in static mode. Entries are ordered by it, most first, then by `file` and `line` |
+| `routes` | runtime mode: how many `dynamic` routes came from the site, by `registered_at`, then `registered_via` (today by `registered_at` only: `registered_via` joins a classified site). Absent in static mode. Entries are ordered by it, most first, then by `file` and `line` |
 | `kind` | `database`, `config`, `array`, `files`, `data_file`, `package`, `macro`, `attributes`, `folio` or `unknown`; absent for a runtime site the static reader did not classify |
 | `guard` | the conditions and `try` around the site, as written, outermost first |
 | `model`, `table` | `database`: the model's FQCN (when a model is read) and the table |
