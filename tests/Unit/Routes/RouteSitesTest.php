@@ -78,6 +78,8 @@ it('classifies what a loop goes over', function (string $iterable, array $expect
     'a filtered literal array' => ['array_filter(["a", "b"])', ['kind' => 'array']],
     'a glob' => ['glob(base_path("routes/modules/*.php"))', ['kind' => 'files', 'pattern' => 'base_path("routes/modules/*.php")']],
     'the File facade' => ['\File::allFiles(app_path("Modules"))', ['kind' => 'files', 'pattern' => 'app_path("Modules")']],
+    'the directories of a folder' => ['\File::directories(app_path("Modules"))', ['kind' => 'files', 'pattern' => 'app_path("Modules")']],
+    'every directory under a folder' => ['\File::allDirectories(app_path("Modules"))', ['kind' => 'files', 'pattern' => 'app_path("Modules")']],
     'a directory listing' => ['scandir(__DIR__."/modules")', ['kind' => 'files', 'pattern' => '__DIR__."/modules"']],
     'a finder' => ['\Symfony\Component\Finder\Finder::create()->files()->in(app_path("Modules"))', ['kind' => 'files', 'pattern' => 'app_path("Modules")']],
     'a JSON file' => ['json_decode(file_get_contents(base_path("menu.json")), true)', ['kind' => 'data_file', 'path' => 'base_path("menu.json")']],
@@ -400,3 +402,28 @@ it('keeps a path written for a path helper', function (string $pattern) {
     'app_path, interpolated' => ['app_path("/Modules/{$area}/*.php")'],
     'resource_path, joined' => ["resource_path('/routes/' . \$area)"],
 ]);
+
+it('takes a loop over the files of each directory as one files site', function () {
+    $sites = webSites(implode("\n", [
+        'use Illuminate\Support\Facades\File;',
+        '$path = base_path("routes/modules");',
+        'foreach (File::directories($path) as $dir) {',
+        '    foreach (File::files($dir) as $file) {',
+        '        require $file->getPathname();',
+        '    }',
+        '    Route::prefix(basename($dir))->group($dir."/routes.php");',
+        '}',
+    ]));
+
+    expect($sites)->toBe([
+        'routes/web.php:6' => ['kind' => 'files', 'pattern' => '$path'],
+        'routes/web.php:8' => ['kind' => 'files', 'pattern' => '$path'],
+    ]);
+});
+
+it('does not call a model of a package a database source, nor an app class that extends one', function (string $class) {
+    $files = ['app/Models/Permission.php' => "<?php\nnamespace App\\Models;\nuse Acme\\Access\\Models\\Permission as PackagePermission;\nclass Permission extends PackagePermission {}\n"];
+    $sites = webSites("foreach ({$class}::all() as \$permission) {\n    Route::get(\$permission->slug, 'X@y');\n}", $files);
+
+    expect($sites)->toBe(['routes/web.php:3' => ['kind' => 'unknown']]);
+})->with(['\Acme\Access\Models\Permission', '\App\Models\Permission']);

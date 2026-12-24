@@ -122,6 +122,9 @@ final class StaticRouteReader
 
     private ?AppFunctions $appFunctions = null;
 
+    /** Which classes are the router, in the app of the last `read()`. */
+    private FrameworkNames $names;
+
     /** @var int|null where the call that registers the route being defined starts in its file: what tells two routes on one line apart */
     private ?int $terminalPos = null;
 
@@ -144,6 +147,7 @@ final class StaticRouteReader
     public function read(ProjectFiles $files): array
     {
         $this->files = $files;
+        $this->names = new FrameworkNames(new ClassLocator($files));
         $this->resolvedAnyVerbs = null;
         $this->routes = [];
         $this->lines = [];
@@ -1120,7 +1124,7 @@ final class StaticRouteReader
         }
 
         if ($expr instanceof StaticCall && $expr->class instanceof Node\Name && $expr->name instanceof Node\Identifier
-            && in_array($expr->class->getLast(), ['Route', 'Router'], true)) {
+            && $this->names->isRouting($expr->class->toString())) {
             array_unshift($calls, ['name' => $expr->name->toString(), 'args' => $this->args($expr->args), 'line' => $expr->name->getStartLine(), 'pos' => $expr->name->getStartFilePos()]);
 
             return $calls;

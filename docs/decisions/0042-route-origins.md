@@ -196,6 +196,10 @@ As built (2026-12-24):
 - `database` needs a model the app declares and a call that reads rows (`get`, `all`, `cursor`, ...), or
   `DB::table()`. A model's `table` is what the scan mapped the model to; a model whose table is computed has none, and
   then nothing is written on a table or a route.
+- A model of a package is `unknown`, also when an app class extends it, and so is that app class. Nothing in the app's
+  code proves that the package class is an Eloquent model: `extends`, the namespace `Models` and a call to `all()` are
+  true of other classes too. Mapit does not read a package's source to decide what a class is, and the app's subclass
+  would not give the table either, since a package may take it from its config.
 - **A table with no node** (only `DB::table()` names it: no migration and no model) gets none for this:
   `feeds_routes` is not written, and the routes still say the table in `generated_from`.
 - The line of a site is the one a backtrace reports: the registering call's, the last line of a `resource()` or
@@ -207,6 +211,12 @@ As built (2026-12-24):
   missing). When nothing was traced (cached routes) sites have no `routes`.
 - The router, `DB`, `Config`, `File`, `Collection`, `Finder` and `Folio` are known by their full class name or the
   global alias, never by the short name: an app model may be called `Route` or `File` (as in ADR 0038).
+  `Routes\FrameworkNames` is that rule, shared with the static route reader. The router is the `Route` facade or alias,
+  `Router`, `RouteRegistrar`, or a class of the app that extends one of them. So `Route::get()` on a model registers
+  nothing, and neither does `Route` in a namespace that does not import it (PHP fails on that line). A `Route` class of a
+  package is not followed, even one that extends the facade: only the app's classes are read.
+- A `files` source is `glob()`, `scandir()`, the `Finder`, or `File::files()`, `allFiles()`, `directories()`,
+  `allDirectories()` and `glob()`. A loop over the files of each directory is one source, the outer one.
 - An absolute path is never written, also one inside an interpolated string. A path given to `base_path()`,
   `app_path()` and the other path helpers is relative, with or without a leading `/`.
 - Nothing is evaluated: not a guard, not a pattern, and no migration, seeder, data file or database is read to build
