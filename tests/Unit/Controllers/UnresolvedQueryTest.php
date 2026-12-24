@@ -341,14 +341,14 @@ it('records SQL it cannot read, with the operation of the method', function (str
     ["DB::select(<<<SQL\n    select * from {\$name}\n    SQL)", '? raw-sql select certain'],
     ['DB::insert($name)', '? raw-sql insert certain'],
     ['DB::update($name)', '? raw-sql update certain'],
-    ['DB::delete(\'delete o from orders o\')', '? raw-sql delete certain'],
+    ['DB::delete(\'delete z from orders o\')', '? raw-sql delete certain'],
     ['DB::statement($name)', '? raw-sql unknown certain'],
     ['DB::unprepared($name)', '? raw-sql unknown certain'],
     ['DB::affectingStatement($name)', '? raw-sql unknown certain'],
     ['DB::statement(DB::raw(\'delete from orders\'))', '? raw-sql unknown certain'],
     ['DB::select(...$options)', '? raw-sql select certain'],
     ['DB::statement(\'truncate table orders\')', '? raw-sql unknown certain'],
-    ['DB::statement(\'insert into orders select * from order_notes\')', '? raw-sql unknown certain'],
+    ['DB::statement(\'update orders o join order_notes n on 1 = 1 set total = 1\')', '? raw-sql unknown certain'],
     ['DB::connection($name)->select(\'select * from orders\')', '? variable select certain'],
     ['DB::connection($name)->statement($name)', '? variable unknown certain'],
 ]);
@@ -372,5 +372,13 @@ it('draws a joined table as a read, under the connection it is queried on', func
     expect(probed("DB::select('{$sql}'); DB::connection('x')->select('{$sql}');"))->toBe([
         'order_notes select literal join certain', 'orders select literal target certain',
         'x.order_notes select literal join certain', 'x.orders select literal target certain',
+    ]);
+});
+
+it('gives each table of a hand-written statement its own edge and operation', function () {
+    expect(probed("DB::statement('insert into order_notes (order_id) select id from orders');"))->toBe([
+        'order_notes insert literal target certain', 'orders select literal subquery certain',
+    ])->and(probed("DB::connection('x')->delete('delete n from order_notes n join orders o on o.id = n.order_id');"))->toBe([
+        'x.order_notes delete literal target certain', 'x.orders select literal join certain',
     ]);
 });

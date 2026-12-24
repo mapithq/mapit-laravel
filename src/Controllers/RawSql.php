@@ -24,10 +24,15 @@ final class RawSql
         'limit', 'lock', 'natural', 'not', 'offset', 'on', 'only', 'or', 'order', 'outer', 'partition', 'pivot',
         'prewhere', 'returning', 'right', 'rows', 'sample', 'select', 'set', 'straight_join', 'table', 'tablesample',
         'union', 'unnest', 'unpivot', 'use', 'using', 'value', 'values', 'where', 'window', 'with',
+        // Words between a verb and its table: `update low_priority orders`.
+        'delayed', 'high_priority', 'low_priority', 'quick', 'top',
     ];
 
     /** What may follow the tables of a `SELECT`. */
     private const AFTER_TABLES = ['where', 'group', 'having', 'order', 'limit', 'offset', 'for', 'lock', 'window', 'fetch'];
+
+    /** What may follow the tables of a `DELETE`, or the assignments of an `UPDATE`. */
+    private const AFTER_WRITE = ['where', 'order', 'limit', 'returning'];
 
     /** The join words the grammar has, before `join`. */
     private const JOINS = ['left', 'right', 'inner', 'cross'];
@@ -36,9 +41,10 @@ final class RawSql
     private function __construct(private readonly array $tokens) {}
 
     /**
-     * `operation` is null for a statement with no table to report. Null overall: unreadable.
+     * `operation` is what the statement does, null when it has no table to report; each table has
+     * its own, `select` for one that is only read. Null overall: unreadable, never a part of it.
      *
-     * @return array{operation: string|null, tables: list<array{table: string, role: string}>}|null
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null
      */
     public static function read(string $sql): ?array
     {
@@ -66,7 +72,7 @@ final class RawSql
         return $depth === 0 ? (new self($tokens))->statement($hashed) : null;
     }
 
-    /** @return array{operation: string|null, tables: list<array{table: string, role: string}>}|null */
+    /** @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null */
     private function statement(bool $hashed): ?array
     {
         $first = $this->word(0);
@@ -81,38 +87,66 @@ final class RawSql
 
         return match ($first) {
             'select' => $this->select($hashed),
-            'insert' => $this->insert($this->word(1) === 'ignore' ? 2 : 1, 'insert'),
-            'replace' => $this->insert(1, 'upsert'),
-            'update' => $this->word(2) === 'set' && ! $this->readsMore(3) ? $this->write('update', 1) : null,
+            'insert' => $this->insert($this->word(1) === 'ignore' ? 2 : 1, 'insert', $hashed),
+            'replace' => $this->insert(1, 'upsert', $hashed),
+            'update' => $this->update(),
             'delete' => $this->delete(),
             default => null,
         };
     }
 
-    /** @return array{operation: string|null, tables: list<array{table: string, role: string}>}|null */
+    /** @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null */
     private function select(bool $hashed): ?array
     {
+        $read = $this->selected(0, $hashed, false);
+
+        return $read === null ? null : $this->tables('select', [], $read, 'target');
+    }
+
+    /**
+     * The tables the `SELECT` at `$start` reads. `$fed`: it feeds an insert, whose
+     * `on duplicate key` or `on conflict` may follow.
+     *
+     * @return list<string>|null
+     */
+    private function selected(int $start, bool $hashed, bool $fed): ?array
+    {
         // A second `select` is a subquery or a union; `table x` is a subquery too.
-        if ($this->has('select', 1) || $this->has('union') || $this->has('intersect') || $this->has('except')
-            || $this->has('into') || $this->has('with') || $this->has('table')) {
+        if ($this->has('select', $start + 1) || $this->has('union') || $this->has('intersect') || $this->has('except')
+            || $this->has('into', $fed ? $start : 0) || $this->has('with') || $this->has('table')) {
             return null;
         }
-        $from = $this->topLevel('from', 1);
+        $from = $this->topLevel('from', $start + 1);
         if ($from === []) {
             // `select 1`. A `#` may have hidden the `from` of a temporary table or an operator.
-            return $hashed ? null : ['operation' => null, 'tables' => []];
+            return $hashed ? null : [];
         }
-        if (count($from) > 1) {
+        $list = count($from) > 1 ? null : $this->tableList($from[0] + 1, self::AFTER_TABLES, $fed);
+        if ($list === null) {
             return null;
         }
+        [$refs, $at] = $list;
+        $ends = ! isset($this->tokens[$at]) || in_array($this->word($at), self::AFTER_TABLES, true)
+            || ($fed && $this->upserts($at));
 
-        $names = [];
-        $at = $from[0] + 1;
+        return $ends && $this->topLevel('join', $at) === [] ? array_column($refs, 'table') : null;
+    }
+
+    /**
+     * Tables with their aliases, separated by commas and joins.
+     *
+     * @param  list<string>  $ends  the words that may close the list
+     * @return array{0: list<array{table: string, as: string}>, 1: int}|null the tables and what follows them
+     */
+    private function tableList(int $at, array $ends, bool $fed = false): ?array
+    {
+        $refs = [];
         while (true) {
-            if (($at = $this->table($at, $names)) === null) {
+            if (($at = $this->table($at, $refs)) === null) {
                 return null;
             }
-            if (in_array($this->word($at), ['on', 'using'], true) && ($at = $this->condition($at + 1)) === null) {
+            if (in_array($this->word($at), ['on', 'using'], true) && ! ($fed && $this->upserts($at))
+                && ($at = $this->condition($at + 1, $ends, $fed)) === null) {
                 return null;
             }
             $word = $this->word($at);
@@ -122,50 +156,45 @@ final class RawSql
                 $at++;
             } elseif (in_array($word, self::JOINS, true) && $this->word($at + 1) === 'join') {
                 $at += 2;
-            } elseif (isset($this->tokens[$at]) && ! in_array($word, self::AFTER_TABLES, true)) {
-                return null;
             } else {
                 break;
             }
         }
-        if ($this->topLevel('join', $at) !== []) {
-            return null;
-        }
+        // Two tables under one name: nothing says which of them a qualifier means.
+        $names = array_map(strtolower(...), array_column($refs, 'as'));
 
-        // `from dual` names no table. A table joined to itself is listed once.
-        $tables = [];
-        foreach ($names as $name) {
-            if (strcasecmp($name, 'dual') !== 0) {
-                $tables[$name] ??= ['table' => $name, 'role' => $tables === [] ? 'target' : 'join'];
-            }
-        }
-
-        return ['operation' => $tables === [] ? null : 'select', 'tables' => array_values($tables)];
+        return count($names) === count(array_unique($names)) ? [$refs, $at] : null;
     }
 
     /**
-     * One table and its alias, added to `$names`.
+     * One table and the name it goes by, added to `$refs`.
      *
-     * @param  list<string>  $names
+     * @param  list<array{table: string, as: string}>  $refs
      * @return int|null where the next token starts
      */
-    private function table(int $at, array &$names): ?int
+    private function table(int $at, array &$refs): ?int
     {
         $name = $this->identifier($at);
         if ($name === null || $this->is($at + 1, '.') || $this->is($at + 1, '(')) {
             return null;
         }
-        $names[] = $name;
         $at++;
-        if ($this->word($at) === 'as') {
-            return $this->identifier($at + 1) === null ? null : $at + 2;
+        $as = $this->word($at) === 'as';
+        $alias = $this->identifier($as ? $at + 1 : $at);
+        if ($as && $alias === null) {
+            return null;
         }
+        $refs[] = ['table' => $name, 'as' => $alias ?? $name];
 
-        return $this->identifier($at) === null ? $at : $at + 1;
+        return $alias === null ? $at : $at + ($as ? 2 : 1);
     }
 
-    /** Where the condition of a join ends: the next join, comma or clause outside brackets. */
-    private function condition(int $at): ?int
+    /**
+     * Where the condition of a join ends: the next join, comma or clause outside brackets.
+     *
+     * @param  list<string>  $ends
+     */
+    private function condition(int $at, array $ends, bool $fed): ?int
     {
         for ($depth = 0; isset($this->tokens[$at]); $at++) {
             $depth += $this->is($at, '(') ? 1 : ($this->is($at, ')') ? -1 : 0);
@@ -175,7 +204,7 @@ final class RawSql
             $word = $this->word($at);
             $next = $this->word($at + 1);
             // `left(a, 3)` in a condition is a function, not a join.
-            if ($this->is($at, ',') || $word === 'join' || in_array($word, self::AFTER_TABLES, true)
+            if ($this->is($at, ',') || $word === 'join' || in_array($word, $ends, true) || ($fed && $this->upserts($at))
                 || (in_array($word, self::JOINS, true) && $next === 'join')) {
                 return $at;
             }
@@ -188,55 +217,252 @@ final class RawSql
         return $at;
     }
 
-    /**
-     * `INSERT [IGNORE] INTO t` and `REPLACE INTO t`, never fed by a query.
-     *
-     * @return array{operation: string, tables: list<array{table: string, role: string}>}|null
-     */
-    private function insert(int $into, string $operation): ?array
+    /** `on duplicate key update`, `on conflict`; `on conflict.id = ...` is a join condition on a table. */
+    private function upserts(int $at): bool
     {
-        $follows = $this->is($into + 2, '(') || in_array($this->word($into + 2), ['values', 'value', 'set', 'default'], true);
-        if ($this->word($into) !== 'into' || ! $follows || $this->has('select') || $this->has('with')
-            || $this->has('table') || $this->has('into', $into + 1)) {
+        return $this->word($at) === 'on' && in_array($this->word($at + 1), ['duplicate', 'conflict'], true)
+            && ! $this->is($at + 2, '.');
+    }
+
+    /**
+     * `INSERT [IGNORE] INTO t` and `REPLACE INTO t`, with values or fed by one `SELECT`.
+     *
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null
+     */
+    private function insert(int $into, string $operation, bool $hashed): ?array
+    {
+        $name = $this->identifier($into + 1);
+        if ($this->word($into) !== 'into' || $name === null || $this->is($into + 2, '.')
+            || $this->has('with') || $this->has('table') || $this->has('into', $into + 1)) {
             return null;
         }
-        for ($at = $into + 2; isset($this->tokens[$at]); $at++) {
+        $at = $into + 2;
+        for ($i = $at; isset($this->tokens[$i]); $i++) {
             // `on duplicate key update`, `on conflict ... do update`
-            if ($this->word($at) === 'update' && in_array($this->word($at - 1), ['key', 'do'], true)) {
+            if ($this->word($i) === 'update' && in_array($this->word($i - 1), ['key', 'do'], true)) {
                 $operation = 'upsert';
             }
         }
 
-        return $this->write($operation, $into + 1);
+        $select = $this->word($at) === 'select' ? $at : $this->afterColumns($at);
+        if ($select !== null && $this->word($select) === 'select') {
+            $read = $this->selected($select, $hashed, true);
+
+            return $read === null ? null : $this->tables($operation, [$name], $read, 'subquery');
+        }
+        $follows = $this->is($at, '(') || in_array($this->word($at), ['values', 'value', 'set', 'default'], true);
+
+        return $follows && ! $this->has('select') ? $this->tables($operation, [$name]) : null;
+    }
+
+    /** Where `(a, b)` at `$at` ends; null when it is not a list of column names. */
+    private function afterColumns(int $at): ?int
+    {
+        if (! $this->is($at, '(')) {
+            return null;
+        }
+        do {
+            if ($this->column($at + 1) === null) {
+                return null;
+            }
+            $at += 2;
+        } while ($this->is($at, ','));
+
+        return $this->is($at, ')') ? $at + 1 : null;
     }
 
     /**
-     * `DELETE FROM t`: no alias, no second table.
+     * `UPDATE t SET`, `UPDATE a JOIN b ON ... SET a.x = ...` and PostgreSQL's
+     * `UPDATE a SET ... FROM b`. The tables whose columns `SET` assigns are written, the rest read.
      *
-     * @return array{operation: string, tables: list<array{table: string, role: string}>}|null
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null
+     */
+    private function update(): ?array
+    {
+        if ($this->has('select') || $this->has('with') || $this->has('table') || $this->has('into')) {
+            return null;
+        }
+        $list = $this->tableList(1, ['set']);
+        if ($list === null || $this->word($list[1]) !== 'set') {
+            return null;
+        }
+        [$refs, $set] = $list;
+        $assigned = $this->assignments($set + 1);
+        if ($assigned === null || $this->topLevel('join', $set) !== []) {
+            return null;
+        }
+        [$qualifiers, $at] = $assigned;
+
+        $others = [];
+        if ($this->word($at) === 'from') {
+            // SQL Server writes `update o set ... from orders o`: there `o` is not a table.
+            $list = count($refs) === 1 && array_filter($qualifiers) === [] ? $this->tableList($at + 1, self::AFTER_WRITE) : null;
+            if ($list === null || $this->names($refs, $list[0])) {
+                return null;
+            }
+            [$others, $at] = $list;
+        }
+        if ((isset($this->tokens[$at]) && ! in_array($this->word($at), self::AFTER_WRITE, true))
+            || $this->topLevel('from', $at) !== []) {
+            return null;
+        }
+
+        $aliases = array_column($refs, 'table', 'as');
+        $written = [];
+        foreach ($qualifiers as $qualifier) {
+            // With one table a bare column is its own; with more, nothing says whose it is.
+            $as = $qualifier ?? (count($refs) === 1 ? $refs[0]['as'] : null);
+            if ($as === null || ! isset($aliases[$as])) {
+                return null;
+            }
+            $written[$as] = true;
+        }
+
+        return $this->split('update', $refs, $written, $others);
+    }
+
+    /**
+     * The `a.x = ..., y = ...` of a `SET`.
+     *
+     * @return array{0: list<string|null>, 1: int}|null the qualifier of each column, and what follows
+     */
+    private function assignments(int $at): ?array
+    {
+        $qualifiers = [];
+        while (true) {
+            $qualifier = null;
+            $column = $this->column($at);
+            if ($column !== null && $this->is($at + 1, '.')) {
+                [$qualifier, $at] = [$column, $at + 2];
+                $column = $this->column($at);
+            }
+            if ($column === null || ! $this->is($at + 1, '=')) {
+                return null;
+            }
+            $qualifiers[] = $qualifier;
+            for ($at += 2, $depth = 0; isset($this->tokens[$at]); $at++) {
+                $depth += $this->is($at, '(') ? 1 : ($this->is($at, ')') ? -1 : 0);
+                if ($depth === 0 && ($this->is($at, ',') || in_array($this->word($at), self::AFTER_WRITE, true)
+                    || ($this->word($at) === 'from' && ! $this->distinctFrom($at)))) {
+                    break;
+                }
+            }
+            if (! $this->is($at, ',')) {
+                return [$qualifiers, $at];
+            }
+            $at++;
+        }
+    }
+
+    /**
+     * `DELETE FROM t`, `DELETE a, b FROM a JOIN b ...` and PostgreSQL's `DELETE FROM a USING b`.
+     *
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}|null
      */
     private function delete(): ?array
     {
-        $ends = ! isset($this->tokens[3]) || in_array($this->word(3), ['where', 'order', 'limit', 'returning'], true);
+        if ($this->has('select') || $this->has('with') || $this->has('table') || $this->has('into')) {
+            return null;
+        }
+        $targets = $others = [];
+        if ($this->word(1) === 'from') {
+            $at = $this->table(2, $targets);
+            if ($at !== null && $this->word($at) === 'using') {
+                $list = $this->tableList($at + 1, self::AFTER_WRITE);
+                // MySQL's `delete from a using a join b` names a table of the list instead.
+                if ($list === null || $this->names($targets, $list[0])) {
+                    return null;
+                }
+                [$others, $at] = $list;
+            }
+            $refs = $targets;
+            $written = array_fill_keys(array_column($targets, 'as'), true);
+        } else {
+            for ($at = 1, $written = []; ($name = $this->identifier($at)) !== null; $at += 2) {
+                $written[$name] = true;
+                if (! $this->is($at + 1, ',')) {
+                    break;
+                }
+            }
+            $list = $name !== null && $this->word($at + 1) === 'from' ? $this->tableList($at + 2, self::AFTER_WRITE) : null;
+            // A name before `from` that none of its tables goes by is not guessed.
+            if ($list === null || array_diff_key($written, array_column($list[0], 'table', 'as')) !== []) {
+                return null;
+            }
+            [$refs, $at] = $list;
+        }
+        $ends = $at !== null && (! isset($this->tokens[$at]) || in_array($this->word($at), self::AFTER_WRITE, true));
 
-        return $this->word(1) === 'from' && $ends && ! $this->readsMore(3) ? $this->write('delete', 2) : null;
+        return $ends && $this->topLevel('from', $at) === [] && $this->topLevel('join', $at) === []
+            ? $this->split('delete', $refs, $written, $others)
+            : null;
     }
 
-    /** Whether the rest of an update or delete reads another table, or writes a second one. */
-    private function readsMore(int $at): bool
+    /**
+     * Whether a table or alias of one list is also in the other.
+     *
+     * @param  list<array{table: string, as: string}>  $first
+     * @param  list<array{table: string, as: string}>  $second
+     */
+    private function names(array $first, array $second): bool
     {
-        return $this->has('select') || $this->has('with') || $this->has('table') || $this->has('into')
-            || $this->topLevel('from', $at) !== [] || $this->topLevel('join', $at) !== [];
+        $of = static fn (array $refs): array => array_map(strtolower(...), [...array_column($refs, 'table'), ...array_column($refs, 'as')]);
+
+        return array_intersect($of($first), $of($second)) !== [];
     }
 
-    /** @return array{operation: string, tables: list<array{table: string, role: string}>}|null */
-    private function write(string $operation, int $at): ?array
+    /**
+     * @param  list<array{table: string, as: string}>  $refs
+     * @param  array<string, true>  $written  by the name each goes by
+     * @param  list<array{table: string, as: string}>  $others  tables that are only read
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}
+     */
+    private function split(string $operation, array $refs, array $written, array $others): array
     {
-        $name = $this->identifier($at);
+        $writes = $reads = [];
+        foreach ($refs as $ref) {
+            if (isset($written[$ref['as']])) {
+                $writes[] = $ref['table'];
+            } else {
+                $reads[] = $ref['table'];
+            }
+        }
 
-        return $name === null || $this->is($at + 1, '.')
-            ? null
-            : ['operation' => $operation, 'tables' => [['table' => $name, 'role' => 'target']]];
+        return $this->tables($operation, $writes, [...$reads, ...array_column($others, 'table')], 'join');
+    }
+
+    /**
+     * One entry per table that is written and one per table that is read; a table can be both.
+     *
+     * @param  list<string>  $written
+     * @param  list<string>  $read
+     * @param  string  $first  the role of the first table read; the others are `join`
+     * @return array{operation: string|null, tables: list<array{table: string, operation: string, role: string}>}
+     */
+    private function tables(string $operation, array $written, array $read = [], string $first = 'join'): array
+    {
+        // `from dual` names no table.
+        $named = static fn (string $table): bool => strcasecmp($table, 'dual') !== 0;
+        $writes = $reads = [];
+        foreach ($written as $table) {
+            $writes[$table] = ['table' => $table, 'operation' => $operation, 'role' => 'target'];
+        }
+        foreach (array_filter($read, $named) as $table) {
+            $reads[$table] ??= ['table' => $table, 'operation' => 'select', 'role' => $reads === [] ? $first : 'join'];
+        }
+        $tables = [...array_values($writes), ...array_values($reads)];
+
+        return ['operation' => $tables === [] ? null : $operation, 'tables' => $tables];
+    }
+
+    private function column(int $at): ?string
+    {
+        return in_array($this->tokens[$at][0] ?? null, ['word', 'name'], true) ? $this->tokens[$at][1] : null;
+    }
+
+    private function distinctFrom(int $at): bool
+    {
+        return $this->word($at - 1) === 'distinct' && in_array($this->word($at - 2), ['is', 'not'], true);
     }
 
     /** The lower-cased keyword at a position; `''` when there is none. A quoted name is not a keyword. */
@@ -281,8 +507,7 @@ final class RawSql
         $depth = 0;
         for ($at = 0; isset($this->tokens[$at]); $at++) {
             $depth += $this->is($at, '(') ? 1 : ($this->is($at, ')') ? -1 : 0);
-            if ($at >= $from && $depth === 0 && $this->word($at) === $word
-                && ! ($this->word($at - 1) === 'distinct' && in_array($this->word($at - 2), ['is', 'not'], true))) {
+            if ($at >= $from && $depth === 0 && $this->word($at) === $word && ! $this->distinctFrom($at)) {
                 $found[] = $at;
             }
         }

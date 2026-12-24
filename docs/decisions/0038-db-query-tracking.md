@@ -37,16 +37,17 @@ Choices made for raw SQL, where "Raw SQL" below is thin (coordinator's and build
   `replace into`, and an `insert` with `on duplicate key update` or `on conflict ... do update`, are `upsert`. For SQL
   that cannot be read, the operation is the method's (`unknown` for `statement`, `unprepared` and
   `affectingStatement`).
-- `INSERT ... SELECT` is unresolved: the grammar would name the written table and drop the ones read. So is
-  `create table ... select`.
+- `create table ... select` is unresolved: DDL is not read, and it does read rows.
 - A statement that touches no rows gives no edge and no entry: DDL, `set`, `show`, transaction and maintenance
   statements, and a `select` with no `from` (`select 1`) or `from dual`. `truncate` and `explain` are outside the
   grammar, so they are unresolved.
-- The first table of a `select` is the `target`; the rest, comma lists included, are `join`. A table named twice is
+- The first table of a `select` is the `target`; the rest, comma lists included, are `join`. A table read twice is
   one edge.
+- In `INSERT ... SELECT` the first table of the `select` has `role: subquery`, as the query builder's subqueries do,
+  and the rest of it `join`.
 - Only a string literal (nowdoc and a heredoc without variables included) is read, not a variable or a constant.
-- Also unresolved: `left outer join`, `full`, `natural` and `straight_join`, index hints, `update` and `delete` with
-  an alias, an unquoted keyword as a table name, and SQL whose strings or comments end in different places on
+- Also unresolved: `left outer join`, `full`, `natural` and `straight_join`, index hints, two tables under one name,
+  `delete a.*`, an unquoted keyword as a table name (`low_priority` and `quick` included), and SQL whose strings or comments end in different places on
   different databases (`\'`, `--` with no space, `/*!`, nested comments, `$$`).
 
 ## Context
@@ -105,15 +106,33 @@ a literal default), `config` (`config()` or `env()`) or `expression` (concatenat
 `getTable()`). A connection name that is not a literal gives no edge either: the table id would be a guess.
 
 **Raw SQL** (`DB::select`, `selectOne`, `scalar`, `cursor`, `insert`, `update`, `delete`, `statement`, `unprepared`,
-`affectingStatement`). Only a plain literal holding one statement is read, case-insensitively, comments stripped:
+`affectingStatement`). Only a plain literal holding one statement is read, case-insensitively, comments stripped.
 
-- `SELECT ... FROM t [alias] [, t2] ([LEFT|RIGHT|INNER|CROSS] JOIN t3 ...)*`
-- `INSERT [IGNORE] INTO t`, `REPLACE INTO t`, `UPDATE t SET`, `DELETE FROM t`
+Every table of a statement is read with what happens to it (asked by the owner on 2026-12-24: "try to tell the
+operation apart, and also identify the tables that the select, join, delete, insert and update operations happen
+on"). One edge per table that is written and one per table that is read; a table can have both. `tables` below is
+`t [[AS] alias] (, t2 | [LEFT|RIGHT|INNER|CROSS] JOIN t3 [ON ... | USING (...)])*`.
 
-An identifier is `[A-Za-z_][A-Za-z0-9_]*`, optionally in backticks, double quotes or brackets. Interpolation, a
-variable, a subquery `(select`, `with`, `union`, a `;` inside the statement, `schema.table` and a multi-table
-`update` or `delete` are unresolved with the reason `raw-sql`. `meta.via` is `raw-sql`; a `JOIN` table has
-`role: join`. The SQL is never copied into `meta`: the evidence snippet is the only copy.
+| Statement | Written | Read (`reads`, `select`) |
+|---|---|---|
+| `SELECT ... FROM tables` | | the first table `role: target`, the rest `join` |
+| `INSERT [IGNORE] INTO a`, `REPLACE INTO a`, with values | `a` | |
+| `INSERT [IGNORE] INTO a [(cols)] SELECT ... FROM tables`, and `REPLACE` | `a` | the first table `subquery`, the rest `join` |
+| `UPDATE tables SET ...` | each table whose columns `SET` assigns, through its alias | the others, `join` |
+| `UPDATE a [[AS] x] SET ... FROM tables` (PostgreSQL) | `a` | `tables`, `join` |
+| `DELETE FROM a [[AS] x]` | `a` | |
+| `DELETE a [, b] FROM tables` | the tables named before `FROM`, aliases resolved | the others, `join` |
+| `DELETE FROM a [[AS] x] USING tables` (PostgreSQL) | `a` | `tables`, `join` |
+
+A written table is `role: target`. The operation comes from the SQL: `insert`, `update`, `delete`, `upsert`, `select`.
+
+An identifier is `[A-Za-z_][A-Za-z0-9_]*`, optionally in backticks, double quotes or brackets. **A statement is
+never read in part:** when any of its tables is not certain it gives no edge and one unresolved entry with the reason
+`raw-sql`. That covers interpolation, a variable, a subquery `(select`, `with`, `union`, a `;` inside the statement,
+`schema.table`, a bare column in the `SET` of a statement with several tables, a qualifier or a name before `FROM`
+that no table goes by (a table with an alias goes by the alias only), and a PostgreSQL form whose first table also
+appears after `FROM` or `USING` (there SQL Server and MySQL mean something else). `meta.via` is `raw-sql`. The SQL is
+never copied into `meta`: the evidence snippet is the only copy.
 
 **Unresolved is not a confidence.** `confidence` stays `certain` or `inferred`. An unreadable table is no edge plus
 `meta.unresolved_queries` on the actor and an entry of `kind: query` in `metadata.unresolved` (one per actor and

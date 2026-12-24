@@ -515,8 +515,10 @@ additive, so `schema_version` stays 1.
 raw SQL (`via: raw-sql`), and the unresolved entries below.
 
 Raw SQL is read only from a string literal that holds one simple statement (the grammar is in the ADR). Its `method` is
-the called method (`select`, `statement`, ...), its `operation` is what the SQL says, `table_via` is `literal`, and
-`role` is `target` or `join`. A statement that touches no rows (DDL, `set`, `select 1`) gives no edge and no entry.
+the called method (`select`, `statement`, ...), its `operation` is what the SQL does to that table, and `table_via`
+is `literal`. One statement can write some tables and read others (`INSERT ... SELECT`, `UPDATE ... JOIN`,
+`DELETE a FROM a JOIN b`): a written table has `role: target`; a read one is `join`, or `subquery` for the first table
+of the `SELECT` that feeds an insert; a plain `SELECT` has `target` then `join`. A statement is never read in part. A statement that touches no rows (DDL, `set`, `select 1`) gives no edge and no entry.
 Any other SQL that cannot be read has the reason `raw-sql` and the operation of the method (`unknown` for
 `statement`, `unprepared` and `affectingStatement`).
 

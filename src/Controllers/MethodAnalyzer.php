@@ -601,7 +601,7 @@ final class MethodAnalyzer
 
     /**
      * `DB::select('...')` and the rest of that family. Only a plain literal is read, and its
-     * operation is what the SQL says; `$operation`, from the method name, is for the rest.
+     * operations are what the SQL says; `$operation`, from the method name, is for the rest.
      *
      * @param  array{name: string, args: list<Node\Arg>, line: int, function: bool}  $call
      */
@@ -629,10 +629,13 @@ final class MethodAnalyzer
 
             return;
         }
-        foreach ($read['tables'] as ['table' => $table, 'role' => $role]) {
-            $name = $connection === null ? $table : "{$connection}.{$table}";
-            // Only a `select` has a second table, and it reads it.
-            $this->queried($edge, $name, 'literal', $call['name'], $operation, $role, $this->file, $call['line'], Confidence::Certain, 'raw-sql');
+        // A statement can write one table and read others: each has its own operation.
+        foreach ($read['tables'] as $table) {
+            $name = $connection === null ? $table['table'] : "{$connection}.{$table['table']}";
+            $this->queried(
+                $table['operation'] === 'select' ? EdgeType::Reads : EdgeType::Writes, $name, 'literal', $call['name'],
+                $table['operation'], $table['role'], $this->file, $call['line'], Confidence::Certain, 'raw-sql',
+            );
         }
     }
 

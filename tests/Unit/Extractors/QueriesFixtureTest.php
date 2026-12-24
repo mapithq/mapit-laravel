@@ -50,7 +50,7 @@ it('emits exactly the expected edges', function (string $type, int $count) {
 
     $report = ExpectedGraph::diff($type, $expected, actualQueryEdges($type));
     expect($report)->toBe('', "\n".$report);
-})->with([['writes', 7], ['reads', 13]]);
+})->with([['writes', 9], ['reads', 17]]);
 
 it('emits exactly the expected calls, and no service for the connection', function () {
     $expected = array_map(

@@ -19,8 +19,8 @@ that own them. `meta.method` and `meta.from_method` are the two names at the end
 
 | Edge | Count |
 |---|---|
-| `writes` to a table | 7 |
-| `reads` of a table | 13 |
+| `writes` to a table | 9 |
+| `reads` of a table | 17 |
 | `calls` | 11 |
 | unresolved queries | 7 (5 entries in `metadata.unresolved`) |
 
@@ -48,6 +48,8 @@ that own them. `meta.method` and `meta.from_method` are the two names at the end
 | `listener:App\Listeners\RecordOrderNote\|writes\|table:order_notes#handle>insert` | certain | insert | query-builder | literal | target | `app/Listeners/RecordOrderNote.php:12` |
 | `job:App\Jobs\PruneOrderNotesJob\|writes\|table:order_archive#handle>insert` | certain | insert | query-builder | literal | target | `app/Jobs/PruneOrderNotesJob.php:15` |
 | `job:App\Jobs\PruneOrderNotesJob\|writes\|table:order_notes#handle>delete` | certain | delete | raw-sql | literal | target | `app/Jobs/PruneOrderNotesJob.php:16` |
+| `job:App\Jobs\PruneOrderNotesJob\|writes\|table:order_archive#handle>statement` | certain | insert | raw-sql | literal | target | `app/Jobs/PruneOrderNotesJob.php:17` |
+| `job:App\Jobs\PruneOrderNotesJob\|writes\|table:orders#handle>update` | certain | update | raw-sql | literal | target | `app/Jobs/PruneOrderNotesJob.php:18` |
 
 ### `reads`
 
@@ -66,6 +68,13 @@ that own them. `meta.method` and `meta.from_method` are the two names at the end
 | `service:App\Repositories\OrderNoteRepository\|reads\|table:orders#notesWithOrders>straightJoin` | certain | select | query-builder | literal | join | `app/Repositories/OrderNoteRepository.php:54` |
 | `service:App\Services\OrderStats\|reads\|table:order_notes#totals>select` | certain | select | raw-sql | literal | target | `app/Services/OrderStats.php:16` |
 | `service:App\Services\OrderStats\|reads\|table:orders#totals>select` | certain | select | raw-sql | literal | join | `app/Services/OrderStats.php:16` |
+| `job:App\Jobs\PruneOrderNotesJob\|reads\|table:order_notes#handle>statement` | certain | select | raw-sql | literal | subquery | `app/Jobs/PruneOrderNotesJob.php:17` |
+| `job:App\Jobs\PruneOrderNotesJob\|reads\|table:orders#handle>statement` | certain | select | raw-sql | literal | join | `app/Jobs/PruneOrderNotesJob.php:17` |
+| `job:App\Jobs\PruneOrderNotesJob\|reads\|table:order_notes#handle>update` | certain | select | raw-sql | literal | join | `app/Jobs/PruneOrderNotesJob.php:18` |
+| `job:App\Jobs\PruneOrderNotesJob\|reads\|table:orders#handle>delete` | certain | select | raw-sql | literal | join | `app/Jobs/PruneOrderNotesJob.php:19` |
+
+The `delete n from ...` of the job (`app/Jobs/PruneOrderNotesJob.php:19`) writes `order_notes` with the method
+of line 16, so it is the same edge: more evidence, no new row.
 
 ### `calls`
 
@@ -127,7 +136,7 @@ One entry per actor and reason.
 | `table:order_notes as n`, `table:n`, `table:orders as o`, `table:o` | aliases are stripped |
 | `table:order_stats` | the query is on the `reporting` connection |
 | `reads` from `service:App\Repositories\OrderNoteRepository` with `from_method` `purge` (the builder is held at `app/Repositories/OrderNoteRepository.php:27`) | a builder kept in a variable is not a query; only the `delete()` that runs it is |
-| A `writes` edge to a joined table or a subquery's table | a chain writes only its own `table()` |
+| A `writes` edge to a joined table or a subquery's table | a builder chain writes only its own `table()`, and hand-written SQL only what it inserts into, assigns or deletes |
 | `meta.operation` `select` for `recentQuery` | the builder is returned, so the caller may write |
 | An edge for `DB::transaction` itself, or for `DB::connection` | only the queries inside are read |
 | A `service` node or `calls` edge for `Illuminate\Database\ConnectionInterface` | it is the connection, not a service of the app |
