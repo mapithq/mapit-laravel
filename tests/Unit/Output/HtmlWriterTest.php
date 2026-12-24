@@ -130,3 +130,7 @@ it('writes the conditions that may contradict each other as one sentence, not ra
         ->and($html)->toContain('const conflictText')
         ->and($html)->toContain('metaValue(k, v)');
 });
+
+it('walks a write to a table before a read, as mapit:impact does', function () {
+    expect(emptyViewer())->toContain("(b.edge.type === 'writes') - (a.edge.type === 'writes')");
+});

@@ -440,6 +440,8 @@ function callers(state) {
   if (type === 'listener') {
     for (const e of out.get(state.id) || []) if (e.type === 'listens' && usable(e) && calls(e)) found.push({ id: e.to, method: null, edge: e });
   }
+  // One step is kept per caller: a method that reads and writes a table is shown writing it.
+  if (type === 'table') found.sort((a, b) => (b.edge.type === 'writes') - (a.edge.type === 'writes'));
   return found;
 }
 
