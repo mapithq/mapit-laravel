@@ -176,6 +176,8 @@ it('walks a write to a table before a read, as mapit:impact does', function () {
     expect(emptyViewer())->toContain("(b.edge.type === 'writes') - (a.edge.type === 'writes')");
 });
 
-it('draws one line for queries that would look the same', function () {
-    expect(emptyViewer())->toContain('line.query ? JSON.stringify(line) : i');
+it('draws one line for the query edges of a pair that look alike, and lists what they do on it', function () {
+    expect(emptyViewer())->toContain('function graphLines')
+        ->toContain('JSON.stringify([e.from, e.to, e.type, e.meta.via, e.confidence])')
+        ->toContain("join(', ')");
 });

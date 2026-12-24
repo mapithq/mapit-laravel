@@ -29,7 +29,8 @@ const edgeName = type => EDGE_TEXT[type] || type;
 /* A page that brings in a Livewire component's view embeds it: the edge is `includes`, with the directive. */
 const isEmbed = e => e.type === 'includes' && e.meta.directive === 'livewire';
 /* A query that bypasses the models (ADR 0038): what it does to the table, and its part in the query when that is not the main one. */
-const queryText = e => e.meta.operation ? ' · ' + [e.meta.operation, ['join', 'subquery'].includes(e.meta.role) ? e.meta.role : null].filter(Boolean).join(' · ') : '';
+const queryWords = e => [e.meta.operation, ['join', 'subquery'].includes(e.meta.role) ? e.meta.role : null].filter(Boolean).join(' · ');
+const queryText = e => e.meta.operation ? ' · ' + queryWords(e) : '';
 const edgeText = e => (isEmbed(e) ? 'embeds' : edgeName(e.type)) + queryText(e);
 /* Meta keys a person can use, by name. Any other key is shown under "Advanced". */
 const META_TEXT = {
@@ -302,7 +303,7 @@ function graphStyle() {
     { selector: 'node.unregistered', style: { 'border-width': 2, 'border-style': 'dashed', 'border-color': v('--warn') } },
     { selector: 'node.focus', style: { 'border-width': 4, 'border-color': v('--text') } },
     { selector: 'edge', style: { width: 1.5, 'line-color': v('--border'), 'target-arrow-color': v('--muted'), 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: v('--muted'), 'text-rotation': 'autorotate', 'text-background-color': v('--bg'), 'text-background-opacity': 1 } },
-    { selector: 'edge.query-builder, edge.raw-sql', style: { 'line-color': COLORS.table, 'target-arrow-color': COLORS.table } },
+    { selector: 'edge.query-builder, edge.raw-sql', style: { 'line-color': COLORS.table, 'target-arrow-color': COLORS.table, 'text-wrap': 'wrap', 'text-rotation': 'none' } },
     { selector: 'edge.raw-sql', style: { 'line-style': 'dotted' } },
     // Last, so that an inferred edge looks inferred whatever made it.
     { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-color': v('--warn'), 'target-arrow-color': v('--muted') } },
@@ -390,6 +391,23 @@ function renderHub(around) {
   fill('');
 }
 
+/* What the graph draws: a line per edge, except queries. Those between the same two nodes that look alike
+   (reads or writes, query builder or raw SQL, certain or inferred) are one line that lists what they do. */
+function graphLines(edges) {
+  const lines = new Map();
+  edges.forEach((e, i) => {
+    const query = !!e.meta.operation;
+    const key = query ? JSON.stringify([e.from, e.to, e.type, e.meta.via, e.confidence]) : i;
+    if (!lines.has(key)) lines.set(key, { edge: e, words: new Set(), query });
+    if (query) lines.get(key).words.add(queryWords(e));
+  });
+  return [...lines.values()].map(({ edge: e, words, query }) => {
+    // Several go one under another, so that the label stays narrow.
+    const label = query ? e.type + ' · ' + [...words].join(', ').replaceAll(', ', ',\n') : isEmbed(e) ? 'embeds' : e.type;
+    return { source: e.from, target: e.to, label, classes: dim(e.from) + dim(e.to) + (query ? e.meta.via + ' ' : '') + e.confidence };
+  });
+}
+
 function renderGraph() {
   cy.elements().remove();
   $('graph-note').textContent = '';
@@ -416,10 +434,7 @@ function renderGraph() {
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
   cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (nodes.get(id).meta.not_registered_at_runtime === true ? 'unregistered ' : '') + (id === state.selected ? 'focus' : '') })));
-  const lines = view.edges.map(e => ({ source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type + queryText(e), classes: dim(e.from) + dim(e.to) + (e.meta.operation ? e.meta.via + ' ' : '') + e.confidence, query: !!e.meta.operation }));
-  // Queries that would draw the same line twice (same ends, words and style) draw it once: the details list each.
-  const unique = new Map(lines.map((line, i) => [line.query ? JSON.stringify(line) : i, line]));
-  cy.add([...unique.values()].map(({ source, target, label, classes }, i) => ({ group: 'edges', data: { id: 'edge ' + i, source, target, label }, classes })));
+  cy.add(graphLines(view.edges).map(({ source, target, label, classes }, i) => ({ group: 'edges', data: { id: 'edge ' + i, source, target, label }, classes })));
   cy.style(graphStyle());
   cy.resize();
   const root = state.impact ? state.impact.target : state.trace && state.trace[0].id;
