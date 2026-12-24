@@ -21,6 +21,12 @@ final class GraphIndex
     /** @var array<string, list<Node>> by type */
     private array $byType = [];
 
+    /** @var array<string, array<string, mixed>>|null placeholder id => `target` of its unresolved entry */
+    private ?array $targets = null;
+
+    /** @var array<string, true>|null the names the routes have */
+    private ?array $routeNames = null;
+
     /**
      * @param  list<array<string, mixed>>  $unresolved  `metadata.unresolved`
      * @param  ProjectFiles|null  $files  the scanned app, for the checks that look for what the graph leaves out
@@ -31,6 +37,10 @@ final class GraphIndex
         public readonly ?ProjectFiles $files = null,
         /** `runtime` when the routes came from the booted router, `static` when they were read from files; null when not known. */
         public readonly ?string $scanMode = null,
+        /** @var list<array<string, mixed>> `metadata.route_sites` */
+        public readonly array $routeSites = [],
+        /** The routes came from Laravel's route cache. */
+        public readonly bool $routesCached = false,
     ) {
         foreach ($graph->edges() as $edge) {
             $this->out[Node::canonicalId($edge->from)][] = $edge;
@@ -39,6 +49,37 @@ final class GraphIndex
         foreach ($graph->nodes() as $node) {
             $this->byType[$node->type->value][] = $node;
         }
+    }
+
+    /** Why the resolver could not link the name of this placeholder, when it said. */
+    public function reasonFor(string $id): ?string
+    {
+        if ($this->targets === null) {
+            $this->targets = [];
+            foreach ($this->unresolved as $entry) {
+                if (is_array($entry['target'] ?? null)) {
+                    $this->targets[Node::canonicalId((string) ($entry['id'] ?? ''))] = $entry['target'];
+                }
+            }
+        }
+
+        return $this->targets[Node::canonicalId($id)]['reason'] ?? null;
+    }
+
+    /** @return list<string> the names the routes of the map have */
+    public function routeNames(): array
+    {
+        if ($this->routeNames === null) {
+            $this->routeNames = [];
+            foreach ($this->nodes(NodeType::Route) as $route) {
+                $name = $route->meta['name'] ?? null;
+                if (is_string($name) && ($route->meta['unresolved'] ?? false) !== true) {
+                    $this->routeNames[$name] = true;
+                }
+            }
+        }
+
+        return array_map('strval', array_keys($this->routeNames));
     }
 
     /** @return list<Node> sorted by id */

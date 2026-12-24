@@ -44,11 +44,13 @@ final class Doctor
 
     /**
      * @param  list<array<string, mixed>>  $unresolved  `metadata.unresolved`
+     * @param  list<array<string, mixed>>  $routeSites  `metadata.route_sites`
+     * @param  bool  $routesCached  the routes came from Laravel's route cache
      * @return list<Problem> most severe first
      */
-    public function diagnose(Graph $graph, array $unresolved = [], ?ProjectFiles $files = null, ?string $scanMode = null): array
+    public function diagnose(Graph $graph, array $unresolved = [], ?ProjectFiles $files = null, ?string $scanMode = null, array $routeSites = [], bool $routesCached = false): array
     {
-        $index = new GraphIndex($graph, $unresolved, $files, $scanMode);
+        $index = new GraphIndex($graph, $unresolved, $files, $scanMode, $routeSites, $routesCached);
         $problems = [];
         foreach ($this->checks as $check) {
             foreach ($check->run($index) as $problem) {

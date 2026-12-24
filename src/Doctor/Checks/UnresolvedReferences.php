@@ -2,6 +2,7 @@
 
 namespace Mapit\Doctor\Checks;
 
+use Mapit\Doctor\GeneratedNames;
 use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Problem;
 use Mapit\Doctor\Severity;
@@ -27,12 +28,45 @@ final class UnresolvedReferences implements Check
                 continue;
             }
             [$severity, $message, $fix] = $this->describe($kind, $id, $target, $entry['missing'] ?? null);
+            if (($target['by'] ?? null) === 'name' && ! BrokenLinks::isDynamic((string) ($target['value'] ?? ''))) {
+                [$severity, $message, $fix] = $this->missingName($index, $target, [$severity, $message, $fix]);
+            }
             $sites = is_array($entry['evidence'] ?? null) ? $entry['evidence'] : [];
             [$file, $line] = $this->site($sites[0] ?? null);
             $more = count($sites) > 1 ? ' Used in '.count($sites).' places.' : '';
 
             yield new Problem(self::CODE, $severity, $message.$more, $file, $line, $fix, in_array($kind, [UnresolvedReference::DANGLING_EDGE, UnresolvedReference::LIVEWIRE], true) ? null : $id);
         }
+    }
+
+    /**
+     * A route name with no route, when the routes are cached or the app generates routes; else as given.
+     *
+     * @param  array<string, mixed>  $target
+     * @param  array{Severity, string, string}  $report
+     * @return array{Severity, string, string}
+     */
+    private function missingName(GraphIndex $index, array $target, array $report): array
+    {
+        $value = (string) ($target['value'] ?? '');
+        $method = isset($target['method']) ? " ({$target['method']})" : '';
+        [$severity, , $fix] = $report;
+
+        // A name some route has (with another method) is not missing from the routes.
+        if ($index->routesCached && ! in_array($value, $index->routeNames(), true)) {
+            return [$severity, "route('{$value}'){$method} has no route in the cached routes: it throws when this line runs. ".GeneratedNames::CACHED, GeneratedNames::CACHED_FIX.' If the name is still missing: '.$fix];
+        }
+        if (($target['reason'] ?? null) !== 'may_be_generated') {
+            return $report;
+        }
+
+        $booted = $index->scanMode !== 'static';
+        $hint = GeneratedNames::describe($index->routeSites, $booted, $value);
+        $lead = $booted
+            ? "route('{$value}'){$method} has no route in this scan: it throws when this line runs. "
+            : "route('{$value}'){$method} is none of the route names read from the code. ";
+
+        return [$booted ? $severity : Severity::Low, $lead.$hint['message'], $hint['fix']];
     }
 
     /** @param  array<string, mixed>|null  $target */

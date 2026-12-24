@@ -132,12 +132,13 @@ final class Scanner
         if ($sites !== []) {
             $mode['route_sites'] = $sites;
         }
-        $resolved = $this->resolver->resolve($graph, $files);
+        $resolved = $this->resolver->resolve($graph, $files, RouteSiteReport::generating($sites));
         $labelled = (new LabelTranslator)->apply($resolved->graph, Translations::for($files));
         (new ExternalUsage)->apply($labelled, $files);
         sort($ran, SORT_STRING);
         $unresolved = array_map(static fn (UnresolvedReference $u): array => $u->toArray(), $resolved->unresolved);
-        $problems = (new Doctor)->diagnose($labelled, $unresolved, $files, $mode['scan_mode'] ?? null);
+        $cached = ($mode['route_origins']['mode'] ?? null) === 'cached';
+        $problems = (new Doctor)->diagnose($labelled, $unresolved, $files, $mode['scan_mode'] ?? null, $sites, $cached);
 
         return new ScanResult($labelled, [
             'app_name' => $appName !== null && $appName !== '' ? $appName : basename($files->root()),

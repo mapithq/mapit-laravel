@@ -2,12 +2,14 @@
 
 namespace Mapit\Doctor\Checks;
 
+use Mapit\Doctor\GeneratedNames;
 use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Problem;
 use Mapit\Doctor\Severity;
 use Mapit\Graph\EdgeType;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
+use Mapit\Resolve\UnresolvedReference;
 
 /**
  * A link, form or button whose `route('name')` names no route: Laravel throws
@@ -20,7 +22,6 @@ final class BrokenLinks implements Check
 
     public function run(GraphIndex $index): iterable
     {
-        $names = null;
         foreach ($index->nodes(NodeType::UiElement) as $element) {
             foreach ($index->outgoing($element->id, EdgeType::NavigatesTo, EdgeType::SubmitsTo) as $edge) {
                 // A wrapper that checks `Route::has()` gives an empty link for a missing route: the page renders.
@@ -33,21 +34,42 @@ final class BrokenLinks implements Check
                 if ($target === null || ($target->meta['unresolved'] ?? false) !== true || ! is_string($name) || self::isDynamic($name)) {
                     continue;
                 }
-                $names ??= $this->routeNames($index);
                 $verb = $edge->type === EdgeType::NavigatesTo ? 'points to' : 'submits to';
                 $at = $edge->evidence[0];
+                [$code, $severity, $message, $fix] = $this->describe($index, $edge->to, "\"{$element->label}\" {$verb} route('{$name}')", $name);
 
-                yield new Problem(
-                    self::CODE, Severity::High,
-                    "\"{$element->label}\" {$verb} route('{$name}'), which does not exist: the page fails to render.",
-                    $element->file ?? $at->file, $element->line ?? $at->line,
-                    $this->fix($name, $names),
-                    $element->id,
-                );
+                yield new Problem($code, $severity, $message, $element->file ?? $at->file, $element->line ?? $at->line, $fix, $element->id);
             }
 
             yield from $this->deadWrapperName($element);
         }
+    }
+
+    /** @return array{string, Severity, string, string} code, severity, message and fix */
+    private function describe(GraphIndex $index, string $placeholder, string $link, string $name): array
+    {
+        $names = $index->routeNames();
+        $did = $this->fix($name, $names);
+
+        // A name some route has (with another method) is not missing from the routes.
+        if ($index->routesCached && ! in_array($name, $names, true)) {
+            return [self::CODE, Severity::High, "{$link}, which the cached routes do not have: the page fails to render. ".GeneratedNames::CACHED, GeneratedNames::CACHED_FIX.' If the name is still missing: '.$did];
+        }
+
+        if ($index->reasonFor($placeholder) !== 'may_be_generated') {
+            return [self::CODE, Severity::High, "{$link}, which does not exist: the page fails to render.", $did];
+        }
+
+        $booted = $index->scanMode !== 'static';
+        $hint = GeneratedNames::describe($index->routeSites, $booted, $name);
+        $close = str_starts_with($did, 'Did you mean') ? ' '.strstr($did, '?', true).'?' : '';
+
+        return [
+            UnresolvedReferences::CODE,
+            $booted ? Severity::High : Severity::Low,
+            $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'],
+            $hint['fix'].$close,
+        ];
     }
 
     /**
@@ -83,24 +105,9 @@ final class BrokenLinks implements Check
         );
     }
 
-    /** The resolver's own words for a name it could not read: `route($name)`, `route(`x.${id}`)`. */
     public static function isDynamic(string $name): bool
     {
-        return $name === 'route' || $name === '' || strpbrk($name, '${}') !== false;
-    }
-
-    /** @return list<string> */
-    private function routeNames(GraphIndex $index): array
-    {
-        $names = [];
-        foreach ($index->nodes(NodeType::Route) as $route) {
-            $name = $route->meta['name'] ?? null;
-            if (is_string($name) && ($route->meta['unresolved'] ?? false) !== true) {
-                $names[] = $name;
-            }
-        }
-
-        return $names;
+        return UnresolvedReference::isDynamicName($name);
     }
 
     /** @param  list<string>  $names */
