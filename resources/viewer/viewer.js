@@ -28,7 +28,10 @@ const EDGE_TEXT = {
 const edgeName = type => EDGE_TEXT[type] || type;
 /* A page that brings in a Livewire component's view embeds it: the edge is `includes`, with the directive. */
 const isEmbed = e => e.type === 'includes' && e.meta.directive === 'livewire';
-const edgeText = e => isEmbed(e) ? 'embeds' : edgeName(e.type);
+/* A query that bypasses the models (ADR 0038): what it does to the table, and its part in the query when that is not the main one. */
+const queryWords = e => [e.meta.operation, ['join', 'subquery'].includes(e.meta.role) ? e.meta.role : null].filter(Boolean).join(' · ');
+const queryText = e => e.meta.operation ? ' · ' + queryWords(e) : '';
+const edgeText = e => (isEmbed(e) ? 'embeds' : edgeName(e.type)) + queryText(e);
 /* Meta keys a person can use, by name. Any other key is shown under "Advanced". */
 const META_TEXT = {
   client: 'Front end', component: 'Component', kind: 'Kind', props: 'Props', visible_if: 'Shown when', method: 'Method',
@@ -37,8 +40,27 @@ const META_TEXT = {
   casts: 'Casts', interface: 'Interface', slug: 'Slug', model: 'Model', path: 'Path', features: 'Features', tasks: 'Tasks',
   authorize: 'Authorize', guarded: 'Guarded', morph_to: 'Morph relations', broadcasts: 'Broadcasts', method_guessed: 'HTTP verb guessed',
   livewire: 'Livewire component', filament: 'Filament', layout: 'Layout', sections: 'Sections', roles: 'Roles', group: 'Group',
+  operation: 'Operation', table_via: 'Table name from', role: 'Role in query',
   condition_conflict: 'Conditions that may contradict each other', plain_php: 'Plain PHP view (not scanned)', not_registered_at_runtime: 'Not registered in this run', not_registered_reason: 'Why it is not registered', domain: 'Domain', domain_source: 'Domain written as', uri_unreadable: 'URI not readable (prefix is not a literal)',
 };
+/* The values of a query edge's meta, in words. A value not listed is shown as it is. */
+const QUERY_VALUES = {
+  operation: { unknown: 'not known, the caller may write' },
+  table_via: { literal: 'text in the code', constant: 'class constant' },
+  role: { target: 'main table', join: 'joined table', subquery: 'in a subquery' },
+  via: { 'query-builder': 'query builder', 'raw-sql': 'raw SQL' },
+};
+const queryValue = (key, value) => Object.hasOwn(QUERY_VALUES[key], value) ? QUERY_VALUES[key][value] : text(value);
+/* Why the table of a query could not be read: in a sentence, and in a few words. */
+const QUERY_REASONS = {
+  variable: ['takes its table or connection name from a variable', 'name from a variable'],
+  property: ['takes its table or connection name from a property', 'name from a property'],
+  config: ['takes its table or connection name from config() or env()', 'name from config() or env()'],
+  expression: ['builds its table or connection name in code', 'name built in code'],
+  'raw-sql': ['is raw SQL that Mapit cannot read', 'raw SQL not read'],
+};
+const queryReason = (reason, form) => Object.hasOwn(QUERY_REASONS, reason) ? QUERY_REASONS[reason][form]
+  : ['names a table Mapit cannot read (' + reason + ')', reason][form];
 const plainValue = value => value === true ? 'yes' : value === false ? 'no' : text(value);
 /* A route read under a condition and under its negation: both, with the line of each `if`, in one sentence. */
 const conflictText = c => `${c.condition} (${c.site.file}:${c.site.line}) and ${c.negation} (${c.negation_site.file}:${c.negation_site.line})`;
@@ -124,7 +146,7 @@ function rawChildren(step) {
 
 /* Hidden types are skipped over, so the chain below them stays reachable. */
 function children(step, skipped = new Set()) {
-  const result = [], keys = new Set();
+  const result = [], keys = new Map();
   for (const child of rawChildren(step)) {
     // Unlike a hidden type, a hidden script button is not skipped over: its guards are its own, not the page's.
     if (!wanted(child.id)) continue;
@@ -134,7 +156,12 @@ function children(step, skipped = new Set()) {
       skipped.add(keyOf(child));
       found = children(child, skipped);
     }
-    for (const c of found) if (!keys.has(keyOf(c))) { keys.add(keyOf(c)); result.push(c); }
+    for (const c of found) {
+      const first = keys.get(keyOf(c));
+      if (!first) { keys.set(keyOf(c), c); result.push(c); }
+      // One row per table and method: the other operations of the queries join it (ADR 0038).
+      else if (first.edge.meta.operation && c.edge.meta.operation) first.also = [...(first.also || []), c.edge, ...(c.also || [])];
+    }
   }
   return result;
 }
@@ -203,6 +230,10 @@ function dimmedFor(role) {
   return result;
 }
 
+/* The edges that lead to one step, and what its queries do, each once. */
+const stepEdges = step => [step.edge, ...(step.also || [])];
+const stepText = step => [...new Set(stepEdges(step).map(e => edgeText(e) + (e.confidence === 'inferred' ? ' (inferred)' : '')))].join(', ');
+
 /* ---------- tree ---------- */
 function treeItem(step, ancestors) {
   const cycle = ancestors.has(keyOf(step));
@@ -223,6 +254,8 @@ function treeItem(step, ancestors) {
   });
   item.append(el('div', { class: 'row' }, twisty, dot(nodes.get(step.id).type),
     nodeLink(step.id, step.id === state.selected ? 'selected' : ''),
+    // Before the method name: the column is narrow, and this is what tells the queries apart.
+    step.edge && step.edge.meta.operation ? el('span', { class: 'edge-type' }, stepText(step)) : null,
     step.method && nodes.get(step.id).type !== 'controller_action' ? el('span', { class: 'edge-type code' }, step.method + '()') : null,
     count ? el('span', { class: 'count', title: 'Nodes reachable from here' }, String(count)) : null,
     cycle ? el('span', { class: 'count' }, '↻ already shown') : null));
@@ -270,7 +303,10 @@ function graphStyle() {
     { selector: 'node.unregistered', style: { 'border-width': 2, 'border-style': 'dashed', 'border-color': v('--warn') } },
     { selector: 'node.focus', style: { 'border-width': 4, 'border-color': v('--text') } },
     { selector: 'edge', style: { width: 1.5, 'line-color': v('--border'), 'target-arrow-color': v('--muted'), 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: v('--muted'), 'text-rotation': 'autorotate', 'text-background-color': v('--bg'), 'text-background-opacity': 1 } },
-    { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-color': v('--warn') } },
+    { selector: 'edge.query-builder, edge.raw-sql', style: { 'line-color': COLORS.table, 'target-arrow-color': COLORS.table, 'text-wrap': 'wrap', 'text-rotation': 'none' } },
+    { selector: 'edge.raw-sql', style: { 'line-style': 'dotted' } },
+    // Last, so that an inferred edge looks inferred whatever made it.
+    { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-color': v('--warn'), 'target-arrow-color': v('--muted') } },
     { selector: '.dimmed', style: { opacity: 0.2 } },
   ];
 }
@@ -355,6 +391,23 @@ function renderHub(around) {
   fill('');
 }
 
+/* What the graph draws: a line per edge, except queries. Those between the same two nodes that look alike
+   (reads or writes, query builder or raw SQL, certain or inferred) are one line that lists what they do. */
+function graphLines(edges) {
+  const lines = new Map();
+  edges.forEach((e, i) => {
+    const query = !!e.meta.operation;
+    const key = query ? JSON.stringify([e.from, e.to, e.type, e.meta.via, e.confidence]) : i;
+    if (!lines.has(key)) lines.set(key, { edge: e, words: new Set(), query });
+    if (query) lines.get(key).words.add(queryWords(e));
+  });
+  return [...lines.values()].map(({ edge: e, words, query }) => {
+    // Several go one under another, so that the label stays narrow.
+    const label = query ? e.type + ' · ' + [...words].join(', ').replaceAll(', ', ',\n') : isEmbed(e) ? 'embeds' : e.type;
+    return { source: e.from, target: e.to, label, classes: dim(e.from) + dim(e.to) + (query ? e.meta.via + ' ' : '') + e.confidence };
+  });
+}
+
 function renderGraph() {
   cy.elements().remove();
   $('graph-note').textContent = '';
@@ -371,7 +424,7 @@ function renderGraph() {
     $('graph-note').textContent = state.impact.ids.size > MAX_NODES ? `Showing ${MAX_NODES} of ${state.impact.ids.size} affected nodes; the list below has them all.` : 'Showing what depends on the selected node.';
   } else if (state.trace) {
     const ids = new Set([state.trace[0].id]), edges = new Set();
-    for (const s of state.trace.slice(1)) { ids.add(s.id); edges.add(s.edge); }
+    for (const s of state.trace.slice(1)) { ids.add(s.id); for (const e of stepEdges(s)) edges.add(e); }
     view = { ids, edges: [...edges].filter(e => ids.has(e.from) && ids.has(e.to)) };
     $('graph-note').textContent = 'Showing the traced chain.';
   } else {
@@ -381,7 +434,7 @@ function renderGraph() {
     else if (TRACEABLE.includes(nodes.get(state.selected).type)) $('graph-note').textContent = 'To follow one path from here, press Trace.';
   }
   cy.add([...view.ids].map(id => ({ group: 'nodes', data: { id, label: [nodes.get(id).label, nodes.get(id).type === 'route' && !nodes.get(id).meta.unresolved ? nodes.get(id).meta.domain : null, badges(id)].filter(Boolean).join('\n'), color: COLORS[nodes.get(id).type] || '#888' }, classes: dim(id) + (nodes.get(id).meta.not_registered_at_runtime === true ? 'unregistered ' : '') + (id === state.selected ? 'focus' : '') })));
-  cy.add(view.edges.map((e, i) => ({ group: 'edges', data: { id: 'edge ' + i, source: e.from, target: e.to, label: isEmbed(e) ? 'embeds' : e.type }, classes: dim(e.from) + dim(e.to) + e.confidence })));
+  cy.add(graphLines(view.edges).map(({ source, target, label, classes }, i) => ({ group: 'edges', data: { id: 'edge ' + i, source, target, label }, classes })));
   cy.style(graphStyle());
   cy.resize();
   const root = state.impact ? state.impact.target : state.trace && state.trace[0].id;
@@ -397,8 +450,10 @@ const TRACEABLE = ['page', 'ui_element', 'route', 'controller_action'];
 function runTrace(id) {
   const steps = [], seen = new Set();
   const walk = (step, level) => {
-    if (seen.has(keyOf(step))) return;
-    seen.add(keyOf(step));
+    // A table is listed again when another caller does something else to it.
+    const key = keyOf(step) + (step.edge && step.edge.meta.operation ? stepText(step) : '');
+    if (seen.has(key)) return;
+    seen.add(key);
     steps.push({ ...step, level });
     for (const child of children(step)) {
       // "To the database": model relations are not part of what this chain touches.
@@ -420,7 +475,7 @@ function renderSteps() {
     el('ol', {}, state.trace.map(s => {
       const n = nodes.get(s.id);
       return el('li', { style: `padding-inline-start:${s.level * 16}px` },
-        s.edge ? el('span', { class: 'edge-type' }, `${edgeText(s.edge)}${s.method && n.type !== 'controller_action' ? ' ' + s.method + '()' : ''}${s.edge.confidence === 'inferred' ? ' (inferred)' : ''} → `) : null,
+        s.edge ? el('span', { class: 'edge-type' }, `${s.also ? stepText(s) : edgeText(s.edge)}${s.method && n.type !== 'controller_action' ? ' ' + s.method + '()' : ''}${!s.also && s.edge.confidence === 'inferred' ? ' (inferred)' : ''} → `) : null,
         dot(n.type), ' ', el('button', { type: 'button', class: 'link ' + dim(s.id), onclick: () => showDetail(s.id) }, label(n)), ' ',
         s.edge ? location_(s.edge.evidence[0]) : location_(n));
     })));
@@ -440,6 +495,8 @@ function callers(state) {
   if (type === 'listener') {
     for (const e of out.get(state.id) || []) if (e.type === 'listens' && usable(e) && calls(e)) found.push({ id: e.to, method: null, edge: e });
   }
+  // One step is kept per caller: a method that reads and writes a table is shown writing it.
+  if (type === 'table') found.sort((a, b) => (b.edge.type === 'writes') - (a.edge.type === 'writes'));
   return found;
 }
 
@@ -573,6 +630,15 @@ function metaSections(n) {
     const file = take('file'), path = take('path');
     parts.push(...section('Static file', el('p', {}, 'Opens a file, not a route: ', el('code', {}, path), file ? [' (', el('code', {}, file), ')'] : null)));
   }
+  const unread = take('unresolved_queries');
+  if (unread) {
+    const at = key => { const cut = key.lastIndexOf(':'); return { file: key.slice(0, cut), line: Number(key.slice(cut + 1)) || 1 }; };
+    const queries = Object.entries(unread).map(([key, query]) => ({ ...query, ...at(key) })).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    parts.push(...section('Unreadable queries',
+      el('p', {}, `${queries.length === 1 ? '1 line has a query' : queries.length + ' lines have a query'} with a table Mapit cannot read.`),
+      el('ul', {}, queries.map(q => el('li', {}, location_(q), el('div', { class: 'edge-type' },
+        [q.operation === 'unknown' ? 'operation not known' : q.operation, queryReason(q.reason, 1), q.from_method ? 'in ' + q.from_method + '()' : null].filter(Boolean).join(' · ')))))));
+  }
   const rules = take('rules');
   if (rules) parts.push(...section('Validation rules', grid(['Field', 'Rules'], Object.entries(rules).map(([f, r]) => [f, [].concat(r).join(' | ')]))));
   if (rules) take('fields');
@@ -604,8 +670,11 @@ function metaSections(n) {
 function connections(title, edges, end, collapsed) {
   if (!edges.length) return [];
   const list = el('ul', {}, edges.map(e => el('li', {},
-    el('span', { class: 'edge-type', title: e.type }, `${edgeText(e)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + e.meta.via : ''}${e.meta.href ? ' · written as ' + e.meta.href : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
+    el('span', { class: 'edge-type', title: e.type }, `${edgeText(e)}${e.meta.method ? ' ' + e.meta.method + '()' : ''}${e.meta.via ? ' · via ' + (e.meta.operation ? queryValue('via', e.meta.via) : e.meta.via) : ''}${e.meta.href ? ' · written as ' + e.meta.href : ''}${e.confidence === 'inferred' ? ' · inferred' : ''} `),
     nodeLink(e[end]), ' ', location_(e.evidence[0]),
+    e.meta.operation ? el('div', { class: 'edge-type' }, ['operation', 'role', 'table_via']
+      .filter(key => e.meta[key] && (key !== 'operation' || e.meta[key] === 'unknown'))
+      .map(key => `${META_TEXT[key]}: ${queryValue(key, e.meta[key])}`).join(' · ')) : null,
     e.meta.base_route && nodes.has(e.meta.base_route) ? el('div', { class: 'edge-type' }, 'relative to ', nodeLink(e.meta.base_route)) : null)));
   return collapsed ? [el('details', {}, el('summary', {}, `${title} (${edges.length})`), list)] : section(`${title} (${edges.length})`, list);
 }
@@ -772,6 +841,7 @@ if (meta.fallback_reason) $('stats').title = meta.fallback_reason;
 /* One plain sentence for each thing Mapit found in the code and could not connect. `target` says what was looked for. */
 function unresolvedText(u) {
   const t = u.target, code = value => el('code', {}, value);
+  if (u.kind === 'query' && t) return [`A query here ${queryReason(t.value, 0)}; Mapit cannot tell which table it touches.`];
   if (u.kind === 'dangling_edge') return ['A link to ', code(u.missing || u.id), ' was dropped: its target does not exist.'];
   if (!t) return [`${u.kind}: `, code(u.missing || u.id)];
   if (t.by === 'view') return ['View ', code(t.value), ' was not found.'];

@@ -18,6 +18,15 @@ final class UnresolvedReferences implements Check
 {
     public const CODE = 'unresolved';
 
+    /** Why the table of a query could not be read (ADR 0038), worded as the viewer words it. */
+    private const QUERY_REASONS = [
+        'variable' => 'takes its table or connection name from a variable',
+        'property' => 'takes its table or connection name from a property',
+        'config' => 'takes its table or connection name from config() or env()',
+        'expression' => 'builds its table or connection name in code',
+        'raw-sql' => 'is raw SQL that Mapit cannot read',
+    ];
+
     public function run(GraphIndex $index): iterable
     {
         foreach ($index->unresolved as $entry) {
@@ -95,7 +104,13 @@ final class UnresolvedReferences implements Check
         $method = isset($target['method']) ? " ({$target['method']})" : '';
 
         return match (true) {
-            $kind === UnresolvedReference::QUERY => [Severity::Low, "A query here names its table at run time ({$value}); Mapit cannot tell which table it touches.", 'Nothing to do if this is intended; a literal table name or a class constant lets Mapit draw it.'],
+            $kind === UnresolvedReference::QUERY => [
+                Severity::Low,
+                'A query here '.(self::QUERY_REASONS[$value] ?? "names a table Mapit cannot read ({$value})").'; Mapit cannot tell which table it touches.',
+                'Nothing to do if this is intended; '.($value === 'raw-sql'
+                    ? 'Mapit reads hand-written SQL only as one simple statement in a string literal.'
+                    : 'a literal table name or a class constant lets Mapit draw it.'),
+            ],
             $kind === UnresolvedReference::DANGLING_EDGE => [Severity::Low, 'A link to '.(is_string($missing) ? $missing : $id).' was dropped: its target does not exist.', 'Usually a class that was renamed or removed; check the code at this line.'],
             $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'dynamic' => [Severity::Low, "A Livewire component named at run time ({$value}) cannot be checked statically.", 'Nothing to do if the name is always valid.'],
             $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'no-method' => [Severity::Low, "No Livewire component that renders this view declares a public method \"{$value}\".", 'If a package trait or base class provides it, ignore this; otherwise add the method or fix the name.'],

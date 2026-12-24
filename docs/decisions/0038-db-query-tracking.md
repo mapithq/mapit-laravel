@@ -6,8 +6,7 @@ the code follows in several pull requests.
 **Built:** query builder calls on a literal table name, through the facade or an injected connection, with
 `DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; raw SQL;
 the unresolved entries of those calls and the doctor sentence for them; `table_without_migration`, the change to
-`table_without_model`, and the operation in `mapit:impact`.
-**Not built yet:** the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
+`table_without_model`, and the operation in `mapit:impact`; the viewer.
 
 Choices made while building, where this record did not say:
 
@@ -64,6 +63,18 @@ decisions):
 - A `mapit:impact` step into a table has `operation` and `role` (in text, the role only for `join` and `subquery`).
   A chain has one step per caller, so a method that reads and writes a table is shown writing it, and only one of
   two writes is shown.
+
+Choices made for the viewer, where this record did not say (the builder's readings, not owner decisions):
+
+- A query edge reads `writes · upsert`, with `join` or `subquery` after it. An operation that is not known reads
+  `unknown`, and the details say the caller may write.
+- The tree keeps one row per table and method, and lists on it what each of those queries does. A trace lists a table
+  again when another caller does something else to it.
+- The graph draws one line for the query edges with the same ends, edge type, `via` and confidence, and lists on it
+  each thing those queries do once (`reads · select, select · join`), one under another. The details list each query.
+- The details of a node with `unresolved_queries` count lines, not queries (the graph keeps one query per line).
+- An unreadable query is worded "table or connection name": the entry does not say which of the two it was. The
+  viewer and `mapit:doctor` word it by its reason, in the same words.
 
 ## Context
 

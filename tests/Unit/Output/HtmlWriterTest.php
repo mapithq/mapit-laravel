@@ -130,3 +130,54 @@ it('writes the conditions that may contradict each other as one sentence, not ra
         ->and($html)->toContain('const conflictText')
         ->and($html)->toContain('metaValue(k, v)');
 });
+
+function emptyViewer(): string
+{
+    return (new HtmlWriter)->render('{"nodes":[],"edges":[],"metadata":{}}', '/app');
+}
+
+it('names the operation of a query on the edge, and its role when it is a join or a subquery', function () {
+    expect(emptyViewer())->toContain('const queryText')
+        ->toContain('e.meta.operation')
+        ->toContain("['join', 'subquery'].includes(e.meta.role)");
+});
+
+it('draws query builder and raw SQL edges in the table colour, and keeps inferred on top', function () {
+    $html = emptyViewer();
+
+    expect($html)->toContain("'edge.query-builder, edge.raw-sql'")
+        ->toContain("'edge.raw-sql', style: { 'line-style': 'dotted'")
+        ->and(strpos($html, "'edge.inferred'"))->toBeGreaterThan(strpos($html, "'edge.raw-sql'"));
+});
+
+it('shows the query meta by name, with readable values', function () {
+    expect(emptyViewer())->toContain("operation: 'Operation'", "table_via: 'Table name from'", "role: 'Role in query'")
+        ->toContain('class constant', 'joined table', 'raw SQL');
+});
+
+it('words an unreadable query as a query, not as a route name, for every reason', function () {
+    $html = emptyViewer();
+
+    expect($html)->toContain("u.kind === 'query'")
+        ->toContain('takes its table or connection name from a variable')
+        ->toContain('takes its table or connection name from a property')
+        ->toContain('takes its table or connection name from config() or env()')
+        ->toContain('builds its table or connection name in code')
+        ->toContain('is raw SQL that Mapit cannot read')
+        ->toContain('Mapit cannot tell which table it touches');
+});
+
+it('lists the unreadable queries of a node with their lines', function () {
+    expect(emptyViewer())->toContain("take('unresolved_queries')")
+        ->toContain('with a table Mapit cannot read');
+});
+
+it('walks a write to a table before a read, as mapit:impact does', function () {
+    expect(emptyViewer())->toContain("(b.edge.type === 'writes') - (a.edge.type === 'writes')");
+});
+
+it('draws one line for the query edges of a pair that look alike, and lists what they do on it', function () {
+    expect(emptyViewer())->toContain('function graphLines')
+        ->toContain('JSON.stringify([e.from, e.to, e.type, e.meta.via, e.confidence])')
+        ->toContain("join(', ')");
+});

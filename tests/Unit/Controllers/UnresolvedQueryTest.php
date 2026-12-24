@@ -1,6 +1,8 @@
 <?php
 
 use Mapit\Controllers\ChainWalker;
+use Mapit\Doctor\Checks\UnresolvedReferences;
+use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Severity;
 use Mapit\Graph\Graph;
 use Mapit\Scanner;
@@ -301,11 +303,30 @@ it('says in the doctor what it cannot tell', function () {
 
     expect(array_column($problems, 'severity'))->toBe(array_fill(0, 3, Severity::Low->value))
         ->and(array_column($problems, 'message'))->toContain(
-            'A query here names its table at run time (property); Mapit cannot tell which table it touches.',
-            'A query here names its table at run time (variable); Mapit cannot tell which table it touches. Used in 3 places.',
+            'A query here takes its table or connection name from a property; Mapit cannot tell which table it touches.',
+            'A query here takes its table or connection name from a variable; Mapit cannot tell which table it touches. Used in 3 places.',
         )
         ->and($problems[0]['node'])->toBe('job:App\Jobs\PruneNotes')
         ->and($problems[0]['file'])->toBe('app/Jobs/PruneNotes.php');
+});
+
+it('words an unreadable query by why it could not be read', function (string $reason, string $why, string $fix) {
+    $entry = ['kind' => 'query', 'id' => 'service:App\Services\Notes', 'target' => ['by' => 'table', 'value' => $reason], 'evidence' => ['app/Services/Notes.php:11']];
+    [$problem] = iterator_to_array((new UnresolvedReferences)->run(new GraphIndex(new Graph, [$entry])), false);
+
+    expect($problem->message)->toBe("A query here {$why}; Mapit cannot tell which table it touches.")
+        ->and($problem->fix)->toBe($fix)
+        ->and($problem->severity)->toBe(Severity::Low);
+})->with(function () {
+    $name = 'Nothing to do if this is intended; a literal table name or a class constant lets Mapit draw it.';
+
+    return [
+        ['variable', 'takes its table or connection name from a variable', $name],
+        ['property', 'takes its table or connection name from a property', $name],
+        ['config', 'takes its table or connection name from config() or env()', $name],
+        ['expression', 'builds its table or connection name in code', $name],
+        ['raw-sql', 'is raw SQL that Mapit cannot read', 'Nothing to do if this is intended; Mapit reads hand-written SQL only as one simple statement in a string literal.'],
+    ];
 });
 
 it('reads hand-written SQL through every method that takes it', function (string $call, string $expected) {
