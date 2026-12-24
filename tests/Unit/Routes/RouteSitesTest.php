@@ -420,3 +420,10 @@ it('takes a loop over the files of each directory as one files site', function (
         'routes/web.php:8' => ['kind' => 'files', 'pattern' => '$path'],
     ]);
 });
+
+it('does not call a model of a package a database source, nor an app class that extends one', function (string $class) {
+    $files = ['app/Models/Permission.php' => "<?php\nnamespace App\\Models;\nuse Acme\\Access\\Models\\Permission as PackagePermission;\nclass Permission extends PackagePermission {}\n"];
+    $sites = webSites("foreach ({$class}::all() as \$permission) {\n    Route::get(\$permission->slug, 'X@y');\n}", $files);
+
+    expect($sites)->toBe(['routes/web.php:3' => ['kind' => 'unknown']]);
+})->with(['\Acme\Access\Models\Permission', '\App\Models\Permission']);
