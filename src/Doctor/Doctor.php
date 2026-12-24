@@ -10,6 +10,7 @@ use Mapit\Doctor\Checks\MissingCsrf;
 use Mapit\Doctor\Checks\ModelsWithoutMigrations;
 use Mapit\Doctor\Checks\OrphanedRoutes;
 use Mapit\Doctor\Checks\RouteConditionsConflict;
+use Mapit\Doctor\Checks\TablesWithoutMigrations;
 use Mapit\Doctor\Checks\TablesWithoutModels;
 use Mapit\Doctor\Checks\UnresolvedReferences;
 use Mapit\Doctor\Checks\UnroutedActions;
@@ -38,6 +39,7 @@ final class Doctor
             new UnroutedActions,
             new ModelsWithoutMigrations,
             new TablesWithoutModels,
+            new TablesWithoutMigrations,
             new UnresolvedReferences,
         ];
     }

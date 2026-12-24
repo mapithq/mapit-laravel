@@ -5,8 +5,9 @@ the code follows in several pull requests.
 
 **Built:** query builder calls on a literal table name, through the facade or an injected connection, with
 `DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; raw SQL;
-the unresolved entries of those calls and the doctor sentence for them.
-**Not built yet:** `table_without_migration` and `table_without_model`, the impact output, and the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
+the unresolved entries of those calls and the doctor sentence for them; `table_without_migration`, the change to
+`table_without_model`, and the operation in `mapit:impact`.
+**Not built yet:** the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
 
 Choices made while building, where this record did not say:
 
@@ -49,6 +50,20 @@ Choices made for raw SQL, where "Raw SQL" below is thin (coordinator's and build
 - Also unresolved: `natural`, `lateral` and `straight_join`, index hints, two tables under one name,
   `delete a.*`, an unquoted keyword as a table name (`low_priority` and `quick` included), and SQL whose strings or comments end in different places on
   different databases (`\'`, `--` with no space, `/*!`, nested comments, `$$`).
+
+Choices made for `mapit:doctor` and `mapit:impact`, where this record did not say (the builder's readings, not owner
+decisions):
+
+- `table_without_model` is silent for any incoming `reads` or `writes` edge, `inferred` ones included.
+- A vendor table is one in the list of framework and package tables, or one a package migration names
+  (`vendor/*/*/database/migrations` and `vendor/*/*/migrations`, `.stub` files included).
+- `table_without_migration` is also silent when a migration quotes the name or creates it in SQL (a view, raw DDL, a
+  constant, `Schema::table()`, another letter case), for `pg_*` and `sqlite_*` catalogs, and for a table a model maps
+  to (`model_without_migration` covers it). One problem per table, at its first `certain` query by file and line.
+- Any file in `database/schema/` whose name does not start with a dot counts as a dump.
+- A `mapit:impact` step into a table has `operation` and `role` (in text, the role only for `join` and `subquery`).
+  A chain has one step per caller, so a method that reads and writes a table is shown writing it, and only one of
+  two writes is shown.
 
 ## Context
 

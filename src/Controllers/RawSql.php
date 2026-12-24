@@ -34,6 +34,12 @@ final class RawSql
     /** What may follow the tables of a `DELETE`, or the assignments of an `UPDATE`. */
     private const AFTER_WRITE = ['where', 'order', 'limit', 'returning'];
 
+    /** Words after which a value is expected, so a clause keyword there is a column. */
+    private const BEFORE_VALUE = [
+        'on', 'and', 'or', 'xor', 'not', 'is', 'in', 'like', 'ilike', 'between', 'regexp', 'rlike', 'div', 'mod',
+        'case', 'when', 'then', 'else',
+    ];
+
     /** The words that may stand before `join`; the outer ones may take `outer` after them. */
     private const INNER_JOINS = ['inner', 'cross'];
 
@@ -200,7 +206,7 @@ final class RawSql
             }
             $word = $this->word($at);
             // `left(a, 3)` in a condition is a function, not a join.
-            if ($this->is($at, ',') || $this->join($at) > 0 || in_array($word, $ends, true) || ($fed && $this->upserts($at))) {
+            if ($this->is($at, ',') || $this->join($at) > 0 || $this->clause($at, $ends) || ($fed && $this->upserts($at))) {
                 return $at;
             }
             if (in_array($word, ['natural', 'straight_join', 'full', 'outer', 'apply'], true)
@@ -211,6 +217,27 @@ final class RawSql
         }
 
         return $at;
+    }
+
+    /**
+     * Whether one of these clauses starts at `$at`. `b.group = 1` and `a.id = offset` name columns:
+     * a clause follows a complete value, never a qualifier or an operator.
+     *
+     * @param  list<string>  $words
+     */
+    private function clause(int $at, array $words): bool
+    {
+        if (! in_array($this->word($at), $words, true)) {
+            return false;
+        }
+        [$type, $text] = $this->tokens[$at - 1];
+        if ($type === 'punct') {
+            // `?` is a binding, so a value.
+            return $text === ')' || $text === '?';
+        }
+
+        // `b.and` is a column, so what follows it is not expecting a value.
+        return ! in_array($this->word($at - 1), self::BEFORE_VALUE, true) || $this->is($at - 2, '.');
     }
 
     /** How many words the join at `$at` takes: `join`, `inner join`, `left outer join`. 0: none is there. */
@@ -356,7 +383,7 @@ final class RawSql
                 if ($depth === 0 && $this->word($at) === 'join') {
                     return null;
                 }
-                if ($depth === 0 && ($this->is($at, ',') || in_array($this->word($at), self::AFTER_WRITE, true)
+                if ($depth === 0 && ($this->is($at, ',') || $this->clause($at, self::AFTER_WRITE)
                     || ($this->word($at) === 'from' && ! $this->distinctFrom($at)))) {
                     break;
                 }

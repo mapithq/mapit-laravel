@@ -161,7 +161,11 @@ final class ImpactReport
                 'method' => is_string($method) ? $method : null,
                 'confidence' => $edge->confidence->value,
                 'evidence' => $edge->evidence[0]->file.':'.$edge->evidence[0]->line,
-            ];
+            ] + array_filter(
+                // What a query does to the table, and whether it is a join or a subquery of it (ADR 0038).
+                ['operation' => $edge->meta['operation'] ?? null, 'role' => $edge->meta['role'] ?? null],
+                is_string(...),
+            );
             $key = $parent;
         }
 

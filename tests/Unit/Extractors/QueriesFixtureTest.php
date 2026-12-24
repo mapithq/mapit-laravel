@@ -134,3 +134,13 @@ it('never copies the SQL text into meta', function () {
 
     expect(json_encode($meta))->not->toContain('count(n.id)')->not->toContain('created_at < ?')->not->toContain('with recent');
 });
+
+it('reports the table no migration creates, and no used table as lacking a model', function () {
+    $problems = array_values(array_filter(
+        Scanner::staticOnly()->scan(QUERIES_SCAN_FIXTURE)->metadata['problems'],
+        static fn (array $p): bool => str_starts_with($p['code'], 'table_'),
+    ));
+
+    expect(array_map(static fn (array $p): string => "{$p['code']} {$p['severity']} {$p['node']} {$p['file']}:{$p['line']}", $problems))
+        ->toBe(['table_without_migration low table:order_archive app/Jobs/PruneOrderNotesJob.php:15']);
+});

@@ -68,7 +68,13 @@ final class ImpactAnalyzer
             return ! $aware || ! is_string($called) || strcasecmp($called, (string) $method) === 0;
         };
 
-        foreach ($index->incoming($id, ...ImpactRules::FOLLOW) as $edge) {
+        $incoming = $index->incoming($id, ...ImpactRules::FOLLOW);
+        // One step is kept per caller: a method that reads and writes a table is shown writing it.
+        if ($type === NodeType::Table) {
+            usort($incoming, static fn (Edge $a, Edge $b): int => ($b->type === EdgeType::Writes) <=> ($a->type === EdgeType::Writes));
+        }
+
+        foreach ($incoming as $edge) {
             $redirect = $edge->type === EdgeType::NavigatesTo && NodeType::fromId($edge->from) === ImpactRules::REDIRECT_FROM;
             if ($redirect || ! $usable($edge) || ! $calls($edge)) {
                 continue;
