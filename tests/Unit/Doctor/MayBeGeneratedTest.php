@@ -127,14 +127,14 @@ it('gives a missing name the generating site as its reason', function () {
     }
 });
 
-it('is low in a static scan, since Mapit cannot check', function () {
+it('is medium in a static scan, since Mapit cannot check', function () {
     $scan = generatedScan(GENERATED_DATABASE);
     $problems = generatedNameProblems($scan['metadata']['problems']);
 
-    expect($problems[GENERATED_PAGE])->toMatchArray(['code' => 'unresolved', 'severity' => 'low', 'line' => 2])
+    expect($problems[GENERATED_PAGE])->toMatchArray(['code' => 'unresolved', 'severity' => 'medium', 'line' => 2])
         ->and($problems[GENERATED_PAGE]['message'])->toBe("\"Export\" points to route('admin.orders.export'), which none of the routes read from the code has. This app registers routes from the `menu_items` table (routes/web.php:8); the name may be one of them, and Mapit cannot check it from the code.")
         ->and($problems[GENERATED_PAGE]['fix'])->toContain('Check that the source has this entry in your environment, or fix the name.')
-        ->and($problems[GENERATED_ACTION])->toMatchArray(['code' => 'unresolved', 'severity' => 'low']);
+        ->and($problems[GENERATED_ACTION])->toMatchArray(['code' => 'unresolved', 'severity' => 'medium']);
 });
 
 it('keeps the severity when the app was booted, and says to check the data', function () {
@@ -168,7 +168,7 @@ it('words each kind of site', function (array $site, string $source, bool $data)
     $static = generatedProblems($scan, 'static', $sites)[GENERATED_PAGE];
     $booted = generatedProblems($scan, 'runtime', $sites)[GENERATED_PAGE];
 
-    expect($static['severity'])->toBe('low')
+    expect($static['severity'])->toBe('medium')
         ->and($static['message'])->toContain($source, '(routes/web.php:8)')
         ->and($booted['severity'])->toBe('high')
         ->and($booted['message'])->toContain($source)
@@ -203,7 +203,7 @@ it('says only that routes are generated there for an unknown site', function () 
 it('reads the kinds of a scanned app into the message', function (string $code, array $files, string $source) {
     $problem = generatedNameProblems(generatedScan($code, $files)['metadata']['problems'])[GENERATED_PAGE];
 
-    expect($problem['severity'])->toBe('low')->and($problem['message'])->toContain($source);
+    expect($problem['severity'])->toBe('medium')->and($problem['message'])->toContain($source);
 })->with([
     'config' => ["foreach (config('shop.reports') as \$key) {\n    Route::view(\"reports/{\$key}\", 'home');\n}\n", [], 'from config key shop.reports (routes/web.php:8)'],
     'files' => ["foreach (glob(base_path('routes/modules/*.php')) as \$file) {\n    require \$file;\n}\n", [], "from route files matched by base_path('routes/modules/*.php') (routes/web.php:8)"],
@@ -261,7 +261,7 @@ it('gives the route cache hint instead, at the same severity', function (string 
         ->and($problems[GENERATED_ACTION]['fix'])->toStartWith('Run php artisan route:clear and scan again.');
 })->with(['with a site' => [GENERATED_DATABASE], 'without one' => ['']]);
 
-it('is low when the app could not boot', function () {
+it('is medium when the app could not boot', function () {
     $router = Mockery::mock(Router::class);
     $router->shouldReceive('getMiddlewareGroups')->andThrow(new RuntimeException('no database'));
     $root = generatedRoutesApp(GENERATED_DATABASE);
@@ -271,7 +271,7 @@ it('is low when the app could not boot', function () {
     $metadata = $scanner->scan($root)->metadata;
 
     expect($metadata['scan_mode'])->toBe('static')
-        ->and(generatedNameProblems($metadata['problems'])[GENERATED_PAGE]['severity'])->toBe('low');
+        ->and(generatedNameProblems($metadata['problems'])[GENERATED_PAGE]['severity'])->toBe('medium');
 });
 
 it('leaves a name built at run time, and a name that has a route, as they were', function () {
@@ -286,3 +286,13 @@ it('leaves a name built at run time, and a name that has a route, as they were',
         expect($target)->not->toHaveKey('reason', message: $id);
     }
 });
+
+// No route name is low without a site (a link is high, another reference medium); a link by URI is, and stays so.
+it('raises nothing that is low without a site', function (string $sites) {
+    $scan = generatedScan($sites, ['resources/views/home.blade.php' => "<a href=\"/nowhere\">Nowhere</a>\n"]);
+
+    $problems = array_values(array_filter($scan['metadata']['problems'], static fn (array $p): bool => str_contains($p['message'], '/nowhere')));
+
+    expect(array_column($problems, 'severity'))->toBe(['low'])
+        ->and($scan['targets']['route:?:/nowhere'])->not->toHaveKey('reason');
+})->with(['with a site' => [GENERATED_DATABASE], 'without one' => ['']]);

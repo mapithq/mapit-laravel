@@ -67,7 +67,7 @@ final class BrokenLinks implements Check
         // A booted app holds the generated routes, so the link is as broken as without a site: same code and severity.
         return [
             $booted ? self::CODE : UnresolvedReferences::CODE,
-            $booted ? Severity::High : Severity::Low,
+            $booted ? Severity::High : Severity::Medium,
             $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'],
             $hint['fix'].$close,
         ];

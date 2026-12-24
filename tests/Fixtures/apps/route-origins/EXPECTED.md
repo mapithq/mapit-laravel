@@ -79,11 +79,11 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 |---|---|---|
 | `route('home')` (resources/views/home.blade.php:1) | the route | the route |
 | `route('admin.orders.index')` (resources/views/home.blade.php:2) | the route, from the row | `may_be_generated` |
-| `route('admin.orders.export')` (resources/views/home.blade.php:3) | `may_be_generated`, `high` | `may_be_generated`, `low` |
+| `route('admin.orders.export')` (resources/views/home.blade.php:3) | `may_be_generated`, `high` | `may_be_generated`, `medium` |
 
 `target.site` is the first site with a `kind` in `route_sites`: `{file: routes/menu.php, line: 9, kind: database}`.
 
-In a static scan the doctor reports both as `unresolved`, `low`. In a runtime scan `route('admin.orders.export')`
+In a static scan the doctor reports both as `unresolved`, `medium`. In a runtime scan `route('admin.orders.export')`
 stays `broken_link`, `high`, and the message says to check the data in `menu_items`. With the routes cached the reason stays, and the doctor says to clear the
 cache instead, as `broken_link`, `high`.
 

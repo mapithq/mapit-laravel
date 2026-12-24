@@ -458,7 +458,7 @@ What `metadata.problems` says about such a name (`mapit:doctor`):
 | Routes came from | `code` | `severity` | Says |
 |---|---|---|---|
 | the booted router | as without a site: `broken_link` for a link or form, `unresolved` for another reference | as without a site: `high` for a link or form, `medium` for another reference | the site named, and what it reads; for `database`, `config` and `data_file`, to check that the data exists in this environment |
-| the code alone (a static scan, or the app could not boot) | `unresolved` | `low` | that Mapit cannot check the name |
+| the code alone (a static scan, or the app could not boot) | `unresolved` | the lower of `medium` and what it is without a site: `medium` for a link, form or other reference; nothing is raised | that Mapit cannot check the name |
 | Laravel's route cache (`route_origins.mode: cached`), with or without a site | unchanged (`broken_link` for a link or form) | unchanged | to run `php artisan route:clear` and scan again, instead of anything about a site |
 
 A link through a wrapper that checks `Route::has()` renders empty and is not reported, with or without a site.

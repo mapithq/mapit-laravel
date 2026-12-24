@@ -198,7 +198,7 @@ it('writes the same sites from the code alone, without counts', function () {
 
     foreach (originsMissing($result->metadata) as $name => $report) {
         expect($report['target'])->toMatchArray(ORIGINS_REASON, $name)
-            ->and($report['problem'])->toMatchArray(['code' => 'unresolved', 'severity' => 'low'], $name);
+            ->and($report['problem'])->toMatchArray(['code' => 'unresolved', 'severity' => 'medium'], $name);
     }
 });
 

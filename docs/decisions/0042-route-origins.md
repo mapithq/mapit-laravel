@@ -234,7 +234,10 @@ As built (2026-12-24):
   lowering every missing name would hide links that are really broken:
   - The app was booted: the name keeps the severity it has without a site (`high` for a link or form, `medium` for
     another reference). When the site reads data, the message also says to check that the data exists here.
-  - Only the code was read (a static scan, or the app could not boot): `low`, because Mapit cannot check.
+  - Only the code was read (a static scan, or the app could not boot): the lower of `medium` and what the name has
+    without a site, because Mapit cannot check (owner, 2026-12-24, which replaces `low` of the same day: in a static
+    scan of a real app nearly every `high` link dropped to `low` and was lost among about a thousand other `low`
+    problems). A link or form goes from `high` to `medium`; nothing is raised.
 - With `route_origins.mode: cached` every missing name gets the route-cache hint instead, with or without a site, and
   keeps its code and severity. This is the one case where an app with no generating site reads differently than before.
 
@@ -248,7 +251,7 @@ As built (2026-12-24):
   are generated there.
 - The code follows the severity. A booted scan keeps the code too (`broken_link` for a link or form): it is the broken
   link it was, and a filter or a count on `broken_link` must not lose it. Only a scan of the code alone reports the
-  name as `unresolved`, `low` (the plan's 3.4 wrote `unresolved` when every such name was `low`).
+  name as `unresolved`, at most `medium` (the plan's 3.4 wrote `unresolved` when every such name was `low`).
 - No name is reported by both checks: a name a link or form uses is left to `BrokenLinks`.
 - Not marked: a name built at run time, a name some route has (with another method, or several routes), and a
   script's name that route names end with. None of these is a name with no route.
@@ -257,7 +260,7 @@ As built (2026-12-24):
 
 ### Consequences
 
-- When only the code was read, a literal `route()` to a name that is really missing is `low`, not `high`, in an app
+- When only the code was read, a literal `route()` to a name that is really missing is `medium`, not `high`, in an app
   with a generating site, so `mapit:doctor` no longer exits 1 for it. A booted scan keeps `high`.
 - One backtrace per route. The cost is measured with the code.
 - Routes of one loop now share a `file` and `line`. `variants` (ADR 0034) must keep grouping by the static reader's
