@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Filesystem\Filesystem;
 use Mapit\Routes\RouteDefinition;
 use Mapit\Routes\RouteSiteFinder;
 use Mapit\Routes\StaticRouteReader;
@@ -13,6 +14,19 @@ const ROUTING_MODEL = "<?php\nnamespace App\\Models;\nclass Route extends \\Illu
 
 const ROUTING_FACADE = "<?php\nnamespace App\\Facades;\nclass Route extends \\Illuminate\\Support\\Facades\\Route {}\n";
 
+/** @param  array<string, string>  $files  relative path => contents */
+function routingFixture(array $files): string
+{
+    $root = sys_get_temp_dir().'/mapit-routing-'.bin2hex(random_bytes(6));
+    $files += ['composer.json' => '{"autoload":{"psr-4":{"App\\\\":"app/"}}}'];
+    foreach ($files as $path => $contents) {
+        is_dir(dirname("{$root}/{$path}")) || mkdir(dirname("{$root}/{$path}"), 0755, true);
+        file_put_contents("{$root}/{$path}", $contents);
+    }
+
+    return $root;
+}
+
 /**
  * The URIs the reader finds in an app, sorted.
  *
@@ -21,7 +35,7 @@ const ROUTING_FACADE = "<?php\nnamespace App\\Facades;\nclass Route extends \\Il
  */
 function routedUris(array $files): array
 {
-    test()->app_root = siteFixture($files);
+    test()->app_root = routingFixture($files);
     $uris = array_map(static fn (RouteDefinition $route): string => $route->uri, (new StaticRouteReader)->read(ProjectFiles::for(test()->app_root)));
     sort($uris);
 
@@ -30,7 +44,7 @@ function routedUris(array $files): array
 
 afterEach(function () {
     if (isset($this->app_root)) {
-        exec(PHP_OS_FAMILY === 'Windows' ? 'rmdir /s /q '.escapeshellarg($this->app_root) : 'rm -rf '.escapeshellarg($this->app_root));
+        (new Filesystem)->deleteDirectory($this->app_root);
     }
 });
 
@@ -67,7 +81,7 @@ it('takes a global class Route of the app over the alias', function () {
 });
 
 it('keeps the sites and the routes of a facade of the app together', function () {
-    test()->app_root = siteFixture([
+    test()->app_root = routingFixture([
         'app/Facades/Route.php' => ROUTING_FACADE,
         'routes/web.php' => "<?php\nuse App\\Facades\\Route;\nforeach (config('shop.pages') as \$page) {\n    Route::get(\$page, 'X@y');\n}\n",
     ]);
