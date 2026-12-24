@@ -70,9 +70,11 @@ Choices made for the viewer, where this record did not say (the builder's readin
   `unknown`, and the details say the caller may write.
 - The tree keeps one row per table and method, and lists on it what each of those queries does. A trace lists a table
   again when another caller does something else to it.
-- The graph draws one line for queries with the same ends, words and style; the details list each.
+- The graph draws one line for the query edges with the same ends, edge type, `via` and confidence, and lists on it
+  each thing those queries do once (`reads · select, select · join`), one under another. The details list each query.
 - The details of a node with `unresolved_queries` count lines, not queries (the graph keeps one query per line).
-- An unreadable query is worded "table or connection name": the entry does not say which of the two it was.
+- An unreadable query is worded "table or connection name": the entry does not say which of the two it was. The
+  viewer and `mapit:doctor` word it by its reason, in the same words.
 
 ## Context
 
