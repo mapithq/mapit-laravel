@@ -182,8 +182,8 @@ it('takes the join of a when closure as a join of the same query', function () {
     ]);
 });
 
-it('gives no edge to a table name that is not a literal', function () {
-    expect(queriesIn('DB::table($name)->get(); DB::table(self::TABLE)->delete(); DB::table(\'a\')->join($name, \'x\', \'y\')->get();', "private const TABLE = 'b';"))->toBe([
+it('gives no edge to a table name that is not a literal or a constant', function () {
+    expect(queriesIn('DB::table($name)->get(); DB::table(\'a\')->join($name, \'x\', \'y\')->get();'))->toBe([
         'reads a join select target certain',
     ]);
 });
