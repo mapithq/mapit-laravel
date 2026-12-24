@@ -307,3 +307,70 @@ it('says in the doctor what it cannot tell', function () {
         ->and($problems[0]['node'])->toBe('job:App\Jobs\PruneNotes')
         ->and($problems[0]['file'])->toBe('app/Jobs/PruneNotes.php');
 });
+
+it('reads hand-written SQL through every method that takes it', function (string $call, string $expected) {
+    expect(probed($call.';'))->toBe([$expected]);
+})->with([
+    ["DB::select('select * from orders')", 'orders select literal target certain'],
+    ["DB::selectOne('select * from orders')", 'orders select literal target certain'],
+    ["DB::scalar('select count(*) from orders')", 'orders select literal target certain'],
+    ["DB::cursor('select * from orders')", 'orders select literal target certain'],
+    ["DB::insert('insert into orders (id) values (?)', [1])", 'orders insert literal target certain'],
+    ["DB::update('update orders set n = 1')", 'orders update literal target certain'],
+    ["DB::delete('delete from orders')", 'orders delete literal target certain'],
+    ["DB::statement('delete from orders')", 'orders delete literal target certain'],
+    ["DB::unprepared('update orders set n = 1')", 'orders update literal target certain'],
+    ["DB::affectingStatement('replace into orders values (1)')", 'orders upsert literal target certain'],
+    ["\DB::select('select * from orders')", 'orders select literal target certain'],
+    ["DB::select(bindings: [], query: 'select * from orders')", 'orders select literal target certain'],
+    ["DB::select(<<<'SQL'\n    select *\n    from orders\n    SQL)", 'orders select literal target certain'],
+    ["\$db->delete('delete from orders')", 'orders delete literal target certain'],
+    ["\$manager->select('select * from orders')", 'orders select literal target certain'],
+    ["DB::connection('reporting')->select('select * from orders')", 'reporting.orders select literal target certain'],
+    ["\$held = DB::connection('reporting'); \$held->statement('delete from orders')", 'reporting.orders delete literal target certain'],
+    ["\$manager->connection('reporting')->insert('insert into orders values (1)')", 'reporting.orders insert literal target certain'],
+]);
+
+it('records SQL it cannot read, with the operation of the method', function (string $call, string $expected) {
+    expect(probed($call.';', 'private const SQL = \'select * from orders\';'))->toBe([$expected]);
+})->with([
+    ['DB::select($name)', '? raw-sql select certain'],
+    ['DB::selectOne(self::SQL)', '? raw-sql select certain'],
+    ['DB::scalar(\'select count(*) from \'.$name)', '? raw-sql select certain'],
+    ['DB::cursor("select * from {$name}")', '? raw-sql select certain'],
+    ["DB::select(<<<SQL\n    select * from {\$name}\n    SQL)", '? raw-sql select certain'],
+    ['DB::insert($name)', '? raw-sql insert certain'],
+    ['DB::update($name)', '? raw-sql update certain'],
+    ['DB::delete(\'delete o from orders o\')', '? raw-sql delete certain'],
+    ['DB::statement($name)', '? raw-sql unknown certain'],
+    ['DB::unprepared($name)', '? raw-sql unknown certain'],
+    ['DB::affectingStatement($name)', '? raw-sql unknown certain'],
+    ['DB::statement(DB::raw(\'delete from orders\'))', '? raw-sql unknown certain'],
+    ['DB::select(...$options)', '? raw-sql select certain'],
+    ['DB::statement(\'truncate table orders\')', '? raw-sql unknown certain'],
+    ['DB::statement(\'insert into orders select * from order_notes\')', '? raw-sql unknown certain'],
+    ['DB::connection($name)->select(\'select * from orders\')', '? variable select certain'],
+    ['DB::connection($name)->statement($name)', '? variable unknown certain'],
+]);
+
+it('says nothing about statements that touch no rows, or calls on anything but a connection', function (string $call) {
+    expect(probed($call.';'))->toBe([]);
+})->with([
+    'DB::statement(\'alter table orders add column n int\')',
+    'DB::unprepared(\'set foreign_key_checks = 0\')',
+    'DB::select(\'select 1\')',
+    'DB::connection($name)->statement(\'drop table orders\')',
+    'DB::select()',
+    '$unknown->select(\'select * from orders\')',
+    '$unknown->delete($name)',
+    '$unknown->statement(\'delete from orders\')',
+]);
+
+it('draws a joined table as a read, under the connection it is queried on', function () {
+    $sql = 'select * from orders o join order_notes n on n.order_id = o.id';
+
+    expect(probed("DB::select('{$sql}'); DB::connection('x')->select('{$sql}');"))->toBe([
+        'order_notes select literal join certain', 'orders select literal target certain',
+        'x.order_notes select literal join certain', 'x.orders select literal target certain',
+    ]);
+});

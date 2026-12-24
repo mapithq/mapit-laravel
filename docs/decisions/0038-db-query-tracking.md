@@ -4,10 +4,9 @@ Status: accepted. This record and the [`queries` fixture](../../tests/Fixtures/a
 the code follows in several pull requests.
 
 **Built:** query builder calls on a literal table name, through the facade or an injected connection, with
-`DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; the
-unresolved entries of those calls and the doctor sentence for them.
-**Not built yet:** raw SQL and the `raw-sql` reason, `table_without_migration` and `table_without_model`, the impact
-output, and the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
+`DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; raw SQL;
+the unresolved entries of those calls and the doctor sentence for them.
+**Not built yet:** `table_without_migration` and `table_without_model`, the impact output, and the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
 
 Choices made while building, where this record did not say:
 
@@ -31,6 +30,24 @@ Choices made while building, where this record did not say:
 - A subquery given to `table()` or `from()` is walked on its own and is not an unreadable name.
 - `meta.unresolved_queries` has one query per line: a certain one first, then a write. `metadata.unresolved` keeps
   every reason on the line. A helper reached from two methods of one actor keeps one `from_method`.
+
+Choices made for raw SQL, where "Raw SQL" below is thin (coordinator's and builder's readings, not owner decisions):
+
+- The operation is what the SQL says, not the method name: `DB::statement('delete from orders')` is `delete`.
+  `replace into`, and an `insert` with `on duplicate key update` or `on conflict ... do update`, are `upsert`. For SQL
+  that cannot be read, the operation is the method's (`unknown` for `statement`, `unprepared` and
+  `affectingStatement`).
+- `INSERT ... SELECT` is unresolved: the grammar would name the written table and drop the ones read. So is
+  `create table ... select`.
+- A statement that touches no rows gives no edge and no entry: DDL, `set`, `show`, transaction and maintenance
+  statements, and a `select` with no `from` (`select 1`) or `from dual`. `truncate` and `explain` are outside the
+  grammar, so they are unresolved.
+- The first table of a `select` is the `target`; the rest, comma lists included, are `join`. A table named twice is
+  one edge.
+- Only a string literal (nowdoc and a heredoc without variables included) is read, not a variable or a constant.
+- Also unresolved: `left outer join`, `full`, `natural` and `straight_join`, index hints, `update` and `delete` with
+  an alias, an unquoted keyword as a table name, and SQL whose strings or comments end in different places on
+  different databases (`\'`, `--` with no space, `/*!`, nested comments, `$$`).
 
 ## Context
 

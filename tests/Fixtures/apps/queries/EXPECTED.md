@@ -8,10 +8,8 @@ facade, an injected connection, the query builder and raw SQL. It is the contrac
 this folder. `file:line` references are checked by `tests/Unit/Fixtures/QueriesFixtureTest.php`: if you edit
 the fixture, update the lines here in the same change.
 
-**Partly produced.** A scan has the calls, the edges whose `via` is `query-builder` and the unresolved queries with
-the reason `variable`, `property`, `config` or `expression` (`tests/Unit/Extractors/QueriesFixtureTest.php`). The
-`raw-sql` rows (edges, the three unresolved queries and their entry) and the doctor and impact results below are
-expected and not produced yet; they come in later pull requests.
+**Partly produced.** A scan has every edge and unresolved query below (`tests/Unit/Extractors/QueriesFixtureTest.php`).
+The doctor and impact results are expected and not produced yet; they come in a later pull request.
 
 Scope: the `table` nodes, every `reads` and `writes` edge from an actor to a table, the unresolved queries,
 and the `calls` edges that reach them. Routes, pages, elements and model edges are left to the extractors
