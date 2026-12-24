@@ -1,9 +1,7 @@
 # route-origins: where each route came from
 
 An invented shop. It holds one of each way of registering a route that a reader of the code cannot list, and the keys
-ADR 0042 says Mapit writes about them. The keys are in `docs/graph-schema.md`, "Route origins". The tables describe
-the finished work: **`may_be_generated` is not written yet**.
-The last section says what a scan reports today.
+ADR 0042 says Mapit writes about them. The keys are in `docs/graph-schema.md`, "Route origins".
 
 `shop-panel/` in this folder is a separate app, for `mapit:scan --host`, with its own `EXPECTED.md`.
 
@@ -81,9 +79,13 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 |---|---|---|
 | `route('home')` (resources/views/home.blade.php:1) | the route | the route |
 | `route('admin.orders.index')` (resources/views/home.blade.php:2) | the route, from the row | `may_be_generated` |
-| `route('admin.orders.export')` (resources/views/home.blade.php:3) | `may_be_generated`, `low` | `may_be_generated`, `low` |
+| `route('admin.orders.export')` (resources/views/home.blade.php:3) | `may_be_generated`, `high` | `may_be_generated`, `low` |
 
 `target.site` is the first site with a `kind` in `route_sites`: `{file: routes/menu.php, line: 9, kind: database}`.
+
+The doctor reports these with the code `unresolved`. The static `route('admin.orders.index')` is `low` too. A booted
+scan says to check the data in `menu_items`. With the routes cached the reason stays, and the doctor says to clear the
+cache instead, as `broken_link`, `high`.
 
 ## Must not be emitted
 
@@ -91,11 +93,6 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 - The tracing collection outside `mapit:scan`, `mapit:doctor` and `mapit:impact`.
 - `dynamic` on `GET /`, which the static reader found, or on a route a package or the framework registered.
 - `file` or `line` on a route registered in a package.
-- `may_be_generated` when no site has a `kind`, and never `high` or `medium` for a name with that reason.
+- `may_be_generated` when no site has a `kind`; `high` or `medium` for a name with that reason when only the code was
+  read; a lower severity than without a site when the app was booted.
 - A cleared route cache.
-
-## Today
-
-A runtime scan writes the routes, keys and sites above. A static scan reads only `GET /` and writes the four sites
-without `routes`, and `feeds_routes` on `table:menu_items`. `route('admin.orders.export')` is still `broken_link`,
-`high`: `may_be_generated` is not written yet.

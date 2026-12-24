@@ -292,7 +292,8 @@ result in `metadata.problems`, so the viewer and `mapit:doctor` show the same li
 | Class | Role |
 |---|---|
 | `Doctor\Doctor` | Runs every check, sorts the problems (severity, code, file, line). Never changes the graph. |
-| `Doctor\GraphIndex` | The graph with edges indexed in and out, `metadata.unresolved` and the `ProjectFiles`. |
+| `Doctor\GraphIndex` | The graph with edges indexed in and out, `metadata.unresolved`, the `ProjectFiles`, `metadata.route_sites` and whether the routes were cached. |
+| `Doctor\GeneratedNames` | What `BrokenLinks` and `UnresolvedReferences` say about a route name with no route when the routes are cached or the app generates them (ADR 0042). The resolver marks the name `may_be_generated` with the site `RouteSiteReport::generating()` picks. |
 | `Doctor\Checks\*` | One class per problem `code`: `BrokenLinks` (high), `MissingCsrf`, `MissingAuth`, `ModelsWithoutMigrations`, `UnresolvedReferences` (medium or low), `OrphanedRoutes`, `UnroutedActions`, `TablesWithoutModels` (low), `RouteConditionsConflict` (low: reads `meta.condition_conflict` of the route nodes, one problem per cause, and in runtime mode only a route the router did not register), `ConditionalRouteFiles` (medium, runtime mode only: re-reads the files with `StaticRouteReader` and compares the conditions that load each route file with the routes the router registered; needs `GraphIndex::scanMode`). `UnroutedActions` reads `app/Http/Controllers` itself, since the graph holds routed actions only. |
 | `Commands\DoctorCommand` | Scans, prints each problem with its place and fix, writes nothing. Exit 1 when any problem is high, 2 for a bad `--severity`. |
 

@@ -1,7 +1,6 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host`, the static fallback and layers 1 to 3 of route origins are built; `may_be_generated`
-(in the last amendment) is not built yet.
+Status: accepted. `--host`, the static fallback, layers 1 to 3 of route origins and `may_be_generated` are built.
 
 ## Context
 
@@ -92,7 +91,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 
 ## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
 
-Layers 1 to 3 are built; the names that may be generated are not. This fixes the contract for the code; the
+Layers 1 to 3 and the names that may be generated are built. This fixes the contract for the code; the
 keys are in [graph-schema.md](../graph-schema.md), "Route origins".
 
 A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
@@ -227,17 +226,37 @@ As built (2026-12-24):
 ### Names that may be generated
 
 - When `metadata.route_sites` has a site with a `kind` (`unknown` included), a route name with no route gets
-  `target.reason: may_be_generated` and `target.site`: the first such site in `route_sites`. It replaces
-  `computed_no_route`.
+  `target.reason: may_be_generated` and `target.site` `{file, line, kind}`. It replaces `computed_no_route`, also for
+  a name an app wrapper built.
 - Order of reasons: `may_be_generated`, then `group_not_registered`, then `no_route_anywhere`. The last two come with
   later plans.
-- The doctor reports such a name as `low` (decision 6), naming the source to check. With `route_origins.mode: cached`
-  every missing name gets the route-cache hint instead.
+- Severity (owner, 2026-12-24, which replaces decision 6). A booted router already holds the generated routes, so
+  lowering every missing name would hide links that are really broken:
+  - The app was booted: the name keeps the severity it has without a site (`high` for a link or form, `medium` for
+    another reference). When the site reads data, the message also says to check that the data exists here.
+  - Only the code was read (a static scan, or the app could not boot): `low`, because Mapit cannot check.
+- With `route_origins.mode: cached` every missing name gets the route-cache hint instead, with or without a site, and
+  keeps its code and severity. This is the one case where an app with no generating site reads differently than before.
+
+As built (2026-12-24):
+
+- **The site named** is the first entry of `route_sites` with a `kind`: most routes first in a runtime scan, then
+  file and line; by file and line in a static one. The message says how many other classified places there are.
+  Data means `database`, `config` or `data_file`; when the named site is none of these and another one is, the message
+  names that one too and says to check its data (booted only).
+- The message never says that the name exists or that the site makes it: "may", and for `unknown` only that routes
+  are generated there.
+- The doctor reports such a name with the code `unresolved` (the plan, 3.4), also for a link or form that would be
+  `broken_link`.
+- Not marked: a name built at run time, a name some route has (with another method, or several routes), and a
+  script's name that route names end with. None of these is a name with no route.
+- A link through a wrapper that checks `Route::has()` renders empty; it was not reported before and still is not.
+  A name with a space in it (ADR 0037) cannot be generated either and stays `broken_link`.
 
 ### Consequences
 
-- A literal `route()` to a name that is really missing is `low`, not `high`, in an app with a generating site. The
-  runtime router is the truth for its environment; the message says which source to check.
+- When only the code was read, a literal `route()` to a name that is really missing is `low`, not `high`, in an app
+  with a generating site, so `mapit:doctor` no longer exits 1 for it. A booted scan keeps `high`.
 - One backtrace per route. The cost is measured with the code.
 - Routes of one loop now share a `file` and `line`. `variants` (ADR 0034) must keep grouping by the static reader's
   definition, not by the registration site, or unnamed routes of one loop would become variants of one another.
