@@ -1,7 +1,7 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host`, the static fallback and layers 1 and 2 of route origins are built; layer 3 and
-`may_be_generated` (in the last amendment) are not built yet.
+Status: accepted. `--host`, the static fallback and layers 1 to 3 of route origins are built; `may_be_generated`
+(in the last amendment) is not built yet.
 
 ## Context
 
@@ -92,7 +92,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 
 ## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
 
-Layers 1 and 2 are built; layer 3 and the names that may be generated are not. This fixes the contract for the code; the
+Layers 1 to 3 are built; the names that may be generated are not. This fixes the contract for the code; the
 keys are in [graph-schema.md](../graph-schema.md), "Route origins".
 
 A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
@@ -156,9 +156,8 @@ As built (2026-12-24):
 
 - `dynamic` says only that the static reader did not find the route. Two booted routes that fit one static route (a
   group registered once per locale) get no match, so both are `dynamic`.
-- Without layer 3 there is no classified site, so every route counts at its own `registered_at`; counting through
-  `registered_via` comes with it. Sites are ordered by `routes` (most first), then `file`, then `line`, and
-  `metadata.route_sites` is absent when there is none. A static scan writes none.
+- Sites are ordered by `routes` (most first), then `file`, then `line`, and `metadata.route_sites` is absent when
+  there is none.
 - A route with no origin (untraced, or cached routes) can still be `dynamic`, since the static miss does not depend on
   the trace. It is in no site. Who registered it is unknown, so only its handler tells: a route handled in a package or
   the framework is not marked. A package route whose controller is in the app is therefore marked when there is no
@@ -178,6 +177,42 @@ As built (2026-12-24):
 - No edge type fits a table that feeds routes, so it is meta only (decision 4): `feeds_routes` on the table node,
   `generated_from` on the route. A new edge type waits for the next schema change.
 - Expanding a literal `glob()` over the app's own route files in static mode is a later change (decision 5).
+
+As built (2026-12-24):
+
+- Where sites are looked for: every route file, `withRouting()` closure and route service provider method the static
+  reader walks, and every method of the other service providers in `app/`. A route file the reader does not reach is
+  not searched, so a `glob()` loop gives a site at its `require` and none inside the files it loads.
+- A registration is a site when a loop's variable, or one the loop body makes from it, is in the URI, the action, the
+  view, or the `prefix`, `name` or resource options. A loop that only changes a `domain()` or `middleware()` adds no
+  URI or name of its own and is not a site. A group whose prefix, name or file comes from the loop is one site, at the
+  `group()` call; the literal routes inside it are not sites.
+- `for` and `while` loops, and a `Route::{$expr}` or `require` outside a loop that nothing else explains, are
+  `unknown`. In a provider that is not a route provider, a `require` counts only when its path or pattern mentions
+  `route`: providers load helper files the same way.
+- A variable is followed only when its scope writes it exactly once, by a plain `=`. A loop inside a loop takes the
+  source of the outer one when it goes over the outer item; a literal array beside data is ignored; two different
+  sources are `unknown`.
+- `database` needs a model the app declares and a call that reads rows (`get`, `all`, `cursor`, ...), or
+  `DB::table()`. A model's `table` is what the scan mapped the model to; a model whose table is computed has none, and
+  then nothing is written on a table or a route.
+- **A table with no node** (only `DB::table()` names it: no migration and no model) gets none for this:
+  `feeds_routes` is not written, and the routes still say the table in `generated_from`.
+- The line of a site is the one a backtrace reports: the registering call's, the last line of a `resource()` or
+  `singleton()` chain (registered when the statement ends), the last line of a `require`'s path.
+- `attributes` has no registering call in the app, so its one site is the first route attribute (by file and line),
+  with the number of classes that have any. `folio` has one site per `Folio::path()` or `Folio::route()` call;
+  `withRouting(pages:)` is not one.
+- A runtime scan lists every classified site, also with `routes: 0` (a table that was empty is why its names are
+  missing). When nothing was traced (cached routes) sites have no `routes`.
+- The router, `DB`, `Config`, `File`, `Collection`, `Finder` and `Folio` are known by their full class name or the
+  global alias, never by the short name: an app model may be called `Route` or `File` (as in ADR 0038).
+- An absolute path is never written, also one inside an interpolated string. A path given to `base_path()`,
+  `app_path()` and the other path helpers is relative, with or without a leading `/`.
+- Nothing is evaluated: not a guard, not a pattern, and no migration, seeder, data file or database is read to build
+  a route. A source written with an absolute path is left out of the site.
+- Not looked for: `map()`, `array_walk()` and `chunk()` callbacks, macros defined with `mixin()` or as a method
+  reference.
 
 ### Names that may be generated
 

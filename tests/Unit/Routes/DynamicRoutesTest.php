@@ -66,7 +66,7 @@ it('marks an untraced app route the static reader did not find, and counts it in
     expect($routes['/found']->dynamic)->toBeFalse()
         ->and($routes['/missed']->dynamic)->toBeTrue()
         ->and($routes['/kit']->dynamic)->toBeFalse()
-        ->and($reader->sitesReport())->toBe([]);
+        ->and(RouteOrigins::sites(array_values($routes)))->toBe([]);
 });
 
 it('orders sites by their routes, then file, then line', function () {

@@ -27,6 +27,7 @@ use Mapit\Resolve\ExternalUsage;
 use Mapit\Resolve\LabelTranslator;
 use Mapit\Resolve\Resolver;
 use Mapit\Resolve\UnresolvedReference;
+use Mapit\Routes\RouteSiteReport;
 use Mapit\Support\MemoryLimit;
 use Mapit\Support\ProjectFiles;
 use Mapit\Support\Translations;
@@ -106,6 +107,7 @@ final class Scanner
         $graph = new Graph;
         $ran = [];
         $mode = [];
+        $routes = null;
         foreach ($this->extractors as $extractor) {
             if ($extractor->supports($stack)) {
                 $extractor->extract($files, $graph);
@@ -119,13 +121,16 @@ final class Scanner
                 if ($origins !== null) {
                     $mode['route_origins'] = $origins;
                 }
-                if ($reason === null && $extractor->sitesReport() !== []) {
-                    $mode['route_sites'] = $extractor->sitesReport();
-                }
+                $routes = $extractor;
                 if ($reason === null && $extractor->fallbackReport()['files'] > 0) {
                     $mode['route_fallback'] = $extractor->fallbackReport();
                 }
             }
+        }
+        // After every extractor: a model site's table is what the model maps to.
+        $sites = $routes === null ? [] : RouteSiteReport::apply($graph, $routes->sitesReport(), $routes->siteRoutes());
+        if ($sites !== []) {
+            $mode['route_sites'] = $sites;
         }
         $resolved = $this->resolver->resolve($graph, $files);
         $labelled = (new LabelTranslator)->apply($resolved->graph, Translations::for($files));

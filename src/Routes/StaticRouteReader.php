@@ -132,7 +132,13 @@ final class StaticRouteReader
      * @param  list<string>|null  $anyVerbs  the verbs `Route::any()` and `Route::redirect()` register,
      *                                       when the caller knows them (the booted router does)
      */
-    public function __construct(private readonly ?array $anyVerbs = null) {}
+    public function __construct(private readonly ?array $anyVerbs = null, private readonly ?RouteSiteFinder $sites = null) {}
+
+    /** @return list<array<string, mixed>> the places of the last `read()` that generate routes (ADR 0042, layer 3) */
+    public function sites(): array
+    {
+        return $this->sites?->found(fn (string $class): bool => $this->registered($class)) ?? [];
+    }
 
     /** @return list<RouteDefinition> */
     public function read(ProjectFiles $files): array
@@ -273,6 +279,7 @@ final class StaticRouteReader
     {
         if (isset($entry['closure'])) {
             $closure = $entry['closure'];
+            $this->sites?->scope($closure instanceof Closure ? $closure->stmts : [new Stmt\Expression($closure->expr)], 'bootstrap/app.php', []);
             $this->scoped(fn () => $closure instanceof Closure
                 ? $this->walk($closure->stmts, 'bootstrap/app.php', $this->context())
                 : $this->walkExpr($closure->expr, 'bootstrap/app.php', $this->context()));
@@ -374,6 +381,7 @@ final class StaticRouteReader
             return;
         }
         $this->providerVisiting[] = strtolower($name);
+        $this->sites?->scope($method->stmts, $file, $this->guards($ctx));
         $this->scoped(fn () => $this->walk($method->stmts, $file, $ctx));
         array_pop($this->providerVisiting);
     }
@@ -556,9 +564,17 @@ final class StaticRouteReader
         // or twice with the same variables: its `if` arms stay in order.
         $this->scoped(function () use ($file, $ctx, $included): void {
             $this->loops = $included ? 1 : 0;
-            $this->walk(PhpParserFactory::parse($this->files->read($file))->stmts, $file, $ctx);
+            $stmts = PhpParserFactory::parse($this->files->read($file))->stmts;
+            $this->sites?->scope($stmts, $file, $this->guards($ctx));
+            $this->walk($stmts, $file, $ctx);
         });
         array_pop($this->visiting);
+    }
+
+    /** @return list<string> the conditions a context was reached under; a loop header is not one */
+    private function guards(array $ctx): array
+    {
+        return array_column(array_filter($ctx['conds'], static fn (array $c): bool => ! in_array($c['branch'], ['loop', 'after-loop'], true)), 'text');
     }
 
     /**

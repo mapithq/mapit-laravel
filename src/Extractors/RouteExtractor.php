@@ -44,6 +44,12 @@ final class RouteExtractor implements Extractor
 
     private ?string $fallbackReason = null;
 
+    /** @var list<array<string, mixed>> */
+    private array $sites = [];
+
+    /** @var array<string, list<string>> */
+    private array $siteRoutes = [];
+
     public function __construct(private readonly ?RuntimeRouteReader $runtime = null) {}
 
     /** Why the last `extract()` read route files instead of the router; null when it used the router. */
@@ -64,10 +70,16 @@ final class RouteExtractor implements Extractor
         return $this->runtime?->originsReport();
     }
 
-    /** @return list<array{file: string, line: int, routes: int}> where the last `extract()`'s `dynamic` routes were registered */
+    /** @return list<array<string, mixed>> the places of the last `extract()` that generate or registered routes */
     public function sitesReport(): array
     {
-        return $this->runtime?->sitesReport() ?? [];
+        return $this->sites;
+    }
+
+    /** @return array<string, list<string>> the ids of the `dynamic` routes at each of those places, by `file:line` */
+    public function siteRoutes(): array
+    {
+        return $this->siteRoutes;
     }
 
     public function readsRouter(): bool
@@ -90,7 +102,18 @@ final class RouteExtractor implements Extractor
 
     public function extract(ProjectFiles $files, Graph $graph): void
     {
-        $definitions = RouteSource::definitions($files, $this->runtime, $this->fallbackReason);
+        $static = [];
+        $definitions = RouteSource::definitions($files, $this->runtime, $this->fallbackReason, function (array $found) use (&$static): void {
+            $static = $found;
+        });
+        $this->sites = $static;
+        $this->siteRoutes = [];
+        if ($this->runtime !== null && $this->fallbackReason === null) {
+            // Nothing traced (cached routes, or a scan run from another process): no site says how many it gave.
+            $traced = array_filter($definitions, static fn (RouteDefinition $d): bool => isset($d->origin['registered_at'])) !== [];
+            $this->sites = RouteOrigins::sites($definitions, $static, $traced);
+            $this->siteRoutes = $traced ? RouteOrigins::assign($definitions, $static) : [];
+        }
 
         $locator = new ClassLocator($files);
         $registry = new MiddlewareRegistry($files);
