@@ -132,6 +132,40 @@ it('splits a statement into the tables it writes and the tables it reads', funct
     ['delete from orders as o using notes n join lines using (id)', 'delete orders:target notes:join:select lines:join:select'],
 ]);
 
+it('does not take a column named like a clause keyword for the end of a condition', function (string $word) {
+    expect(rawSql("select * from a join b on b.{$word} = a.id, c"))->toBe('select a:target b:join c:join')
+        ->and(rawSql("select * from a join b on a.id = b.{$word}, c"))->toBe('select a:target b:join c:join')
+        ->and(rawSql("select * from a join b on b.{$word} = a.id join c on 1 = 1"))->toBe('select a:target b:join c:join')
+        ->and(rawSql("delete from a using b join c on c.{$word} = b.id, d"))->toBe('delete a:target b:join:select c:join:select d:join:select')
+        ->and(rawSql("update a join b on b.{$word} = a.id set a.n = 1, b.m = 2"))->toBe('update a:target b:target')
+        ->and(rawSql("update a join b on 1 = 1 set a.n = b.{$word}, b.m = 2"))->toBe('update a:target b:target');
+})->with(['group', 'offset', 'limit', 'order', 'having', 'where', 'for', 'lock', 'window', 'fetch', 'returning', 'set']);
+
+it('reads a keyword where a value is expected as a column, not as a clause', function (string $sql, string $expected) {
+    expect(rawSql($sql))->toBe($expected);
+})->with([
+    ['select * from a join b on offset = a.id, c', 'select a:target b:join c:join'],
+    ['select * from a join b on a.id = offset, c', 'select a:target b:join c:join'],
+    ['select * from a join b on b.x = 1 and offset > 0, c', 'select a:target b:join c:join'],
+    ['select * from a join b on (b.x = 1) and not offset, c', 'select a:target b:join c:join'],
+    ['update a join b on 1 = 1 set a.n = offset, b.m = 2', 'update a:target b:target'],
+]);
+
+it('still ends a condition at a clause that follows a complete value', function (string $sql) {
+    expect(rawSql($sql))->toBe('select a:target b:join');
+})->with([
+    'select * from a join b on b.id = a.id order by a.id, b.id',
+    'select * from a join b on b.id = ? group by a.id, b.id',
+    'select * from a join b on b.id = :id limit 5, 10',
+    'select * from a join b on b.id = 1 limit 5, 10',
+    "select * from a join b on b.n = 'x' order by 1, 2",
+    'select * from a join b on (b.id = a.id) limit 5, 10',
+    'select * from a join b on b.x is not null order by a.x, b.x',
+    'select * from a join b on b.id = a.order order by a.id, b.id',
+    'select * from a join b on b.and limit 5, 10',
+    'select * from a join b using (id) order by a.id, b.id',
+]);
+
 it('gives no partial answer for a statement it cannot read in full', function (string $sql) {
     expect(RawSql::read($sql))->toBeNull();
 })->with([
