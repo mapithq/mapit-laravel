@@ -5,7 +5,7 @@ use Symfony\Component\Process\Process as SymfonyProcess;
 /*
  * `route-origins` booted as a real app by a real `artisan` process, so that the install rule, the entry script
  * and the backtraces are the ones a user gets. Ground truth: the fixture's EXPECTED.md, runtime columns this
- * change writes (`dynamic`, `route_sites`, `generated_from` and `may_be_generated` come later).
+ * changes write (`generated_from`, `feeds_routes`, the sites' `kind` and `may_be_generated` come later).
  */
 
 const ORIGINS_FIXTURE = __DIR__.'/Fixtures/apps/route-origins';
@@ -122,12 +122,49 @@ it('records where each route of the app was registered, as EXPECTED.md lists the
         expect($meta['registered_at'])->toBe(at($site), $id)
             ->and($meta['registered_via'] ?? [])->toBe(array_map('at', $via), $id)
             ->and($meta['registered_in_vendor'])->toBeFalse()
-            ->and($meta)->not->toHaveKeys(['registered_by', 'registered_package', 'dynamic', 'variants'])
+            ->and($meta)->not->toHaveKeys(['registered_by', 'registered_package', 'variants'])
+            // The static reader finds `/` and nothing else here.
+            ->and($meta['dynamic'] ?? false)->toBe($id !== 'route:GET:/', $id)
             // Also for `/`, which the static reader found: its `file` and `line` are the same place.
             ->and([$routes[$id]['file'], $routes[$id]['line']])->toBe(array_values(at($site)), $id);
     }
 
-    expect($routes)->not->toHaveKey('route:GET:/admin/orders/export');
+    expect($routes)->not->toHaveKey('route:GET:/admin/orders/export')
+        // A module's routes count at their own line until a `require` is a classified site.
+        ->and($metadata['route_sites'])->toBe([
+            ['file' => 'routes/menu.php', 'line' => 9, 'routes' => 2],
+            ['file' => 'routes/web.php', 'line' => 9, 'routes' => 2],
+            ['file' => 'routes/web.php', 'line' => 16, 'routes' => 2],
+            ['file' => 'routes/modules/blog.php', 'line' => 6, 'routes' => 1],
+            ['file' => 'routes/modules/stock.php', 'line' => 6, 'routes' => 1],
+        ]);
+});
+
+it('does not mark a route the static reader matched by the fallback', function () {
+    $this->shop = originsApp();
+    // The prefix is unreadable, so the ids differ and the match is by name and action.
+    $added = "\nRoute::prefix(config('shop.admin_prefix', 'panel'))->group(function () {\n    Route::get('stocktakes', [\\App\\Http\\Controllers\\StockController::class, 'index'])->name('stocktakes');\n});\n";
+    file_put_contents("{$this->shop}/routes/web.php", $added, FILE_APPEND);
+
+    ['routes' => $routes, 'metadata' => $metadata] = originsScan($this->shop);
+
+    $id = array_key_first(array_filter($routes, static fn (array $n): bool => ($n['meta']['name'] ?? null) === 'stocktakes'));
+    expect($routes[$id]['meta']['uri_unreadable'])->toBeTrue()
+        ->and($routes[$id]['meta'])->not->toHaveKey('dynamic')
+        ->and(array_sum(array_column($metadata['route_sites'], 'routes')))->toBe(8);
+});
+
+it('marks a route the app registers for a package controller', function () {
+    $this->shop = originsApp();
+    $added = "\nforeach (['a', 'b', 'c'] as \$page) {\n    Route::get(\"kit/{\$page}\", \\Illuminate\\Routing\\ViewController::class);\n}\n";
+    file_put_contents("{$this->shop}/routes/web.php", $added, FILE_APPEND);
+    $line = count(file("{$this->shop}/routes/web.php")) - 1;
+
+    ['routes' => $routes, 'metadata' => $metadata] = originsScan($this->shop);
+
+    expect($routes['route:GET:/kit/a']['meta'])->toMatchArray(['dynamic' => true, 'vendor' => true])
+        ->and($routes['route:GET:/kit/a']['file'] ?? null)->toBeNull()
+        ->and($metadata['route_sites'][0])->toBe(['file' => 'routes/web.php', 'line' => $line, 'routes' => 3]);
 });
 
 it('keeps package and framework routes without a file of their own', function () {
@@ -143,6 +180,9 @@ it('keeps package and framework routes without a file of their own', function ()
         ->and($orders['meta'])->not->toHaveKeys(['vendor', 'package'])
         ->and($up['meta'])->toMatchArray(['registered_by' => 'framework', 'vendor' => true, 'package' => 'laravel/framework'])
         ->and($up['meta'])->not->toHaveKeys(['registered_at', 'registered_in_vendor']);
+    foreach ([$status, $orders, $up] as $node) {
+        expect($node['meta'])->not->toHaveKey('dynamic', message: $node['id']);
+    }
     foreach ([$status, $orders, $up] as $node) {
         expect([$node['file'] ?? null, $node['line'] ?? null])->toBe([null, null], $node['id']);
     }
@@ -181,7 +221,11 @@ it('says the routes are cached and traces nothing', function () {
 
     expect($metadata['route_origins']['mode'])->toBe('cached')
         ->and($metadata['route_origins']['untraced'])->toBeGreaterThanOrEqual(count($routes))
-        ->and($routes['route:GET:/']['meta'])->not->toHaveKeys(['registered_at', 'registered_by'])
+        ->and($routes['route:GET:/']['meta'])->not->toHaveKeys(['registered_at', 'registered_by', 'dynamic'])
+        // Cached routes have no site: what the static reader missed is still marked, and nothing is grouped.
+        ->and($routes['route:GET:/reports/sales']['meta']['dynamic'])->toBeTrue()
+        ->and($routes['route:GET:/shopkit/status']['meta'])->not->toHaveKey('dynamic')
+        ->and($metadata)->not->toHaveKey('route_sites')
         // Mapit never clears the cache.
         ->and(is_file("{$this->shop}/bootstrap/cache/routes-v7.php"))->toBeTrue();
 });

@@ -1,6 +1,6 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host`, the static fallback and layer 1 of route origins are built; layers 2 and 3 and
+Status: accepted. `--host`, the static fallback and layers 1 and 2 of route origins are built; layer 3 and
 `may_be_generated` (in the last amendment) are not built yet.
 
 ## Context
@@ -92,7 +92,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
 
 ## Amendment: route origins, layers 1 to 3 (owner decisions, 2026-12-15)
 
-Layer 1 is built; layers 2 and 3 and the names that may be generated are not. This fixes the contract for the code; the
+Layers 1 and 2 are built; layer 3 and the names that may be generated are not. This fixes the contract for the code; the
 keys are in [graph-schema.md](../graph-schema.md), "Route origins".
 
 A developer taking over an app needs to know where each route came from: a route file, a loop over table rows, a config
@@ -151,6 +151,21 @@ gaps.
 - `metadata.route_sites` groups those routes by site, the largest first. A route counts at the classified site (layer 3)
   that its `registered_at` or, failing that, its `registered_via` names, else at its `registered_at`. So the routes of
   files that a `glob()` loop requires count at the `require`.
+
+As built (2026-12-24):
+
+- `dynamic` says only that the static reader did not find the route. Two booted routes that fit one static route (a
+  group registered once per locale) get no match, so both are `dynamic`.
+- Without layer 3 there is no classified site, so every route counts at its own `registered_at`; counting through
+  `registered_via` comes with it. Sites are ordered by `routes` (most first), then `file`, then `line`, and
+  `metadata.route_sites` is absent when there is none. A static scan writes none.
+- A route with no origin (untraced, or cached routes) can still be `dynamic`, since the static miss does not depend on
+  the trace. It is in no site. Who registered it is unknown, so only its handler tells: a route handled in a package or
+  the framework is not marked. A package route whose controller is in the app is therefore marked when there is no
+  origin, though it would not be in a traced scan.
+- A route read by a `--host` run is booted: the child marks it by the same rule and keeps its origin, and the parent
+  counts it with the rest.
+- A route the static fallback added comes from the static reader and was not booted: it is never `dynamic`.
 
 ### Layer 3: static classification of registration sites
 

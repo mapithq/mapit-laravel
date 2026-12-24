@@ -68,6 +68,8 @@ final readonly class RouteDefinition
         public ?array $origin = null,
         /** `file` and `line` are the registration site, not a definition the static reader parsed (runtime mode). */
         public bool $atRegistration = false,
+        /** A booted route the static reader did not find, unless a package or the framework registered it (ADR 0042). */
+        public bool $dynamic = false,
     ) {
         $this->methods = self::normalizeMethods($methods);
         $this->uri = self::normalizeUri($uri);

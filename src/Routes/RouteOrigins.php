@@ -103,6 +103,34 @@ final class RouteOrigins
         }
     }
 
+    /**
+     * The `dynamic` routes by the line that registered them, the line with the most first, then by file and line.
+     * A route with no `registered_at` is in no site.
+     *
+     * @param  list<RouteDefinition>  $routes
+     * @return list<array{file: string, line: int, routes: int}>
+     */
+    public static function sites(array $routes): array
+    {
+        $sites = $counted = [];
+        foreach ($routes as $route) {
+            $at = $route->origin['registered_at'] ?? null;
+            if (! $route->dynamic || $at === null || isset($counted[$route->id()])) {
+                continue;
+            }
+            $counted[$route->id()] = true;
+            $key = "{$at['file']}:{$at['line']}";
+            $sites[$key] ??= [...$at, 'routes' => 0];
+            $sites[$key]['routes']++;
+        }
+
+        $sites = array_values($sites);
+        usort($sites, static fn (array $a, array $b): int => $b['routes'] <=> $a['routes']
+            ?: strcmp($a['file'], $b['file']) ?: $a['line'] <=> $b['line']);
+
+        return $sites;
+    }
+
     /** @return array<string, mixed>|null the route node's origin keys (graph schema, "Route origins") */
     public function of(Route $route): ?array
     {
