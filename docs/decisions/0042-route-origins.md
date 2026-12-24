@@ -211,6 +211,8 @@ As built (2026-12-24):
   `Router`, `RouteRegistrar`, or a class of the app that extends one of them. So `Route::get()` on a model registers
   nothing, and neither does `Route` in a namespace that does not import it (PHP fails on that line). A `Route` class of a
   package is not followed, even one that extends the facade: only the app's classes are read.
+- A `files` source is `glob()`, `scandir()`, the `Finder`, or `File::files()`, `allFiles()`, `directories()`,
+  `allDirectories()` and `glob()`. A loop over the files of each directory is one source, the outer one.
 - An absolute path is never written, also one inside an interpolated string. A path given to `base_path()`,
   `app_path()` and the other path helpers is relative, with or without a leading `/`.
 - Nothing is evaluated: not a guard, not a pattern, and no migration, seeder, data file or database is read to build

@@ -231,7 +231,7 @@ final class RouteSites
                 ? $this->keeping(['kind' => 'config', 'key' => $first->value], $calls) : $this->unknown();
         }
         if ($this->names->isFacade($class, 'File')) {
-            if (in_array($method, ['files', 'allfiles', 'glob'], true) && $first !== null) {
+            if (in_array($method, ['files', 'allfiles', 'directories', 'alldirectories', 'glob'], true) && $first !== null) {
                 return $this->keeping($this->with('files', 'pattern', $first, $file), $calls);
             }
 
