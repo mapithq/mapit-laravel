@@ -56,6 +56,7 @@ final class Resolver
         $this->pages($nodes, $files, $renames, $unlinked, $unresolved);
         $this->classes($nodes, $graph, $renames);
         $this->livewire($nodes, $unresolved);
+        $this->queries($nodes, $unresolved);
 
         $resolved = new Graph;
         foreach ($nodes as $key => $node) {
@@ -578,6 +579,29 @@ final class Resolver
         }
         foreach ($found as $id => $entry) {
             $unresolved[] = new UnresolvedReference(UnresolvedReference::LIVEWIRE, (string) $id, Merge::evidence($entry['evidence'], []), null, ['by' => 'livewire', 'value' => $entry['name'], 'reason' => $entry['reason']]);
+        }
+    }
+
+    /**
+     * The queries an actor makes on a table that cannot be read (ADR 0038), one entry per actor
+     * and reason; the working list leaves the node, `meta.unresolved_queries` stays.
+     *
+     * @param  array<string, Node>  $nodes
+     */
+    private function queries(array &$nodes, array &$unresolved): void
+    {
+        foreach ($nodes as $key => $node) {
+            $sites = $node->meta['unresolved_query_sites'] ?? null;
+            if ($sites === null) {
+                continue;
+            }
+            $meta = array_diff_key($node->meta, ['unresolved_query_sites' => true]);
+            $nodes[$key] = new Node($node->id, $node->type, $node->label, $node->file, $node->line, $meta, $node->confidence, $node->evidence);
+            ksort($sites, SORT_STRING);
+            foreach ($sites as $reason => $found) {
+                $evidence = Merge::evidence(array_values(array_map(Evidence::fromArray(...), $found)), []);
+                $unresolved[] = new UnresolvedReference(UnresolvedReference::QUERY, $node->id, $evidence, null, ['by' => 'table', 'value' => $reason]);
+            }
         }
     }
 

@@ -4,9 +4,10 @@ Status: accepted. This record and the [`queries` fixture](../../tests/Fixtures/a
 the code follows in several pull requests.
 
 **Built:** query builder calls on a literal table name, through the facade or an injected connection, with
-`DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries.
-**Not built yet:** class constants, unresolved entries (a table that is not a literal gives no edge and no entry),
-raw SQL, the doctor and impact changes, and the viewer.
+`DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; the
+unresolved entries of those calls and the doctor sentence for them.
+**Not built yet:** raw SQL and the `raw-sql` reason, `table_without_migration` and `table_without_model`, the impact
+output, and the viewer (until it is built, its unresolved list words a `kind: query` entry as a route name).
 
 Choices made while building, where this record did not say:
 
@@ -18,6 +19,18 @@ Choices made while building, where this record did not say:
 - A join or subquery of a returned builder is `inferred`, with `operation: select`.
 - A subquery is read where its outer query is built by the query builder. One given to an Eloquent builder
   (`Order::whereIn('id', DB::table(...))`) is not read yet.
+- A connection name that is not a literal gives no edge and one unresolved entry per query, with the reason of the
+  name's expression, whatever the table is (a choice made where this record did not say). A class constant there is
+  `expression`: constants are read for table names only. `connection(null)` is the default connection.
+- `self::` and `parent::` are read from the class that declares the method. `static::` is read from the analysed
+  class, and is unresolved when a class of the app that extends it redeclares the constant. A constant that is not
+  itself a string literal (concatenation, another constant), or is declared outside the app, is `expression`.
+- An array element takes the reason of its array (`$options['table']` is `variable`); `Config::get()` and
+  `config()->get()` are `config`.
+- A literal or constant that is not a plain table name (`schema.table`) gives no edge and no entry.
+- A subquery given to `table()` or `from()` is walked on its own and is not an unreadable name.
+- `meta.unresolved_queries` has one query per line: a certain one first, then a write. `metadata.unresolved` keeps
+  every reason on the line. A helper reached from two methods of one actor keeps one `from_method`.
 
 ## Context
 

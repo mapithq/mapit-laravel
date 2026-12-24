@@ -14,8 +14,8 @@ function scanQueries(): Graph
 }
 
 /**
- * The rows of EXPECTED.md that are read so far: query builder calls on a literal table name.
- * Constants and raw SQL are expected too and are not built yet.
+ * The rows of EXPECTED.md that are read so far: query builder calls. Raw SQL is expected too and is
+ * not built yet.
  *
  * @return list<string> `id confidence operation via table_via role file:line`
  */
@@ -23,7 +23,7 @@ function expectedQueryEdges(string $type): array
 {
     $rows = [];
     foreach (ExpectedGraph::fromFile(QUERIES_SCAN_FIXTURE.'/EXPECTED.md')->rows($type) as $row) {
-        if ($row[3] === 'query-builder' && $row[4] === 'literal') {
+        if ($row[3] === 'query-builder') {
             $rows[] = implode(' ', $row);
         }
     }
@@ -51,13 +51,13 @@ function actualQueryEdges(string $type): array
 }
 
 /** Exact equality, so every "must NOT be emitted" edge would show up as extra. */
-it('emits exactly the expected query builder edges on literal tables', function (string $type, int $count) {
+it('emits exactly the expected query builder edges', function (string $type, int $count) {
     $expected = expectedQueryEdges($type);
     expect($expected)->toHaveCount($count);
 
     $report = ExpectedGraph::diff($type, $expected, actualQueryEdges($type));
     expect($report)->toBe('', "\n".$report);
-})->with([['writes', 5], ['reads', 10]]);
+})->with([['writes', 6], ['reads', 11]]);
 
 it('emits exactly the expected calls, and no service for the connection', function () {
     $expected = array_map(
@@ -102,4 +102,26 @@ it('draws nothing from the service whose queries cannot be read', function () {
     );
 
     expect($from)->toBe([]);
+});
+
+/** The `raw-sql` rows of EXPECTED.md are expected and not produced yet. */
+it('notes the queries whose table is not a literal or a constant', function () {
+    $actor = 'service:App\Services\OrderNoteExports';
+    $file = 'app/Services/OrderNoteExports.php';
+    $unread = static fn (string $operation, string $reason): array => ['from_method' => 'run', 'operation' => $operation, 'reason' => $reason];
+
+    expect(scanQueries()->node($actor)->meta['unresolved_queries'])->toEqual([
+        "{$file}:16" => $unread('select', 'variable'),
+        "{$file}:17" => $unread('select', 'config'),
+        "{$file}:18" => $unread('delete', 'property'),
+        "{$file}:19" => $unread('select', 'expression'),
+    ]);
+
+    $entries = array_values(array_filter(
+        Scanner::staticOnly()->scan(QUERIES_SCAN_FIXTURE)->metadata['unresolved'],
+        static fn (array $entry): bool => $entry['kind'] === 'query',
+    ));
+    $entry = static fn (string $reason, int $line): array => ['kind' => 'query', 'id' => $actor, 'target' => ['by' => 'table', 'value' => $reason], 'evidence' => ["{$file}:{$line}"]];
+
+    expect($entries)->toBe([$entry('config', 17), $entry('expression', 19), $entry('property', 18), $entry('variable', 16)]);
 });
