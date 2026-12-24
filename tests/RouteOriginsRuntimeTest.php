@@ -1,14 +1,31 @@
 <?php
 
+use Mapit\Scanner;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
 /*
  * `route-origins` booted as a real app by a real `artisan` process, so that the install rule, the entry script
- * and the backtraces are the ones a user gets. Ground truth: the fixture's EXPECTED.md, runtime columns this
- * changes write (`generated_from`, `feeds_routes`, the sites' `kind` and `may_be_generated` come later).
+ * and the backtraces are the ones a user gets. Ground truth: the fixture's EXPECTED.md, without
+ * `may_be_generated`, which comes later.
  */
 
 const ORIGINS_FIXTURE = __DIR__.'/Fixtures/apps/route-origins';
+
+/** The fixture's "Sites" table, without `routes`, as a static scan writes it. */
+const ORIGINS_SITES = [
+    ['file' => 'routes/menu.php', 'line' => 9, 'kind' => 'database', 'model' => 'App\\Models\\MenuItem', 'table' => 'menu_items', 'guard' => ["Schema::hasTable('menu_items')"]],
+    ['file' => 'routes/web.php', 'line' => 9, 'kind' => 'config', 'key' => 'shop.reports'],
+    ['file' => 'routes/web.php', 'line' => 13, 'kind' => 'files', 'pattern' => "base_path('routes/modules/*.php')"],
+    ['file' => 'routes/web.php', 'line' => 16, 'kind' => 'macro', 'macro' => 'shopResource', 'defined_at' => ['file' => 'app/Providers/AppServiceProvider.php', 'line' => 13]],
+];
+
+/** @return list<array<string, mixed>> the sites of the table with the runtime count of each */
+function originsSites(int ...$routes): array
+{
+    return array_map(static fn (array $site, int $count): array => [
+        'file' => $site['file'], 'line' => $site['line'], 'routes' => $count, ...array_diff_key($site, ['file' => 1, 'line' => 1]),
+    ], ORIGINS_SITES, $routes);
+}
 
 /** Copies the fixture (the package inside the app root, as installed) and adds what a real app has. */
 function originsApp(): string
@@ -130,20 +147,70 @@ it('records where each route of the app was registered, as EXPECTED.md lists the
     }
 
     expect($routes)->not->toHaveKey('route:GET:/admin/orders/export')
-        // A module's routes count at their own line until a `require` is a classified site.
-        ->and($metadata['route_sites'])->toBe([
-            ['file' => 'routes/menu.php', 'line' => 9, 'routes' => 2],
-            ['file' => 'routes/web.php', 'line' => 9, 'routes' => 2],
-            ['file' => 'routes/web.php', 'line' => 16, 'routes' => 2],
-            ['file' => 'routes/modules/blog.php', 'line' => 6, 'routes' => 1],
-            ['file' => 'routes/modules/stock.php', 'line' => 6, 'routes' => 1],
-        ]);
+        // A module's routes count at the `require` that loads them, by `registered_via`.
+        ->and($metadata['route_sites'])->toEqual(originsSites(2, 2, 2, 2));
+
+    $generated = array_filter($routes, static fn (array $route): bool => isset($route['meta']['generated_from']));
+    expect(array_keys($generated))->toBe(['route:GET:/admin/orders', 'route:POST:/admin/orders'])
+        ->and($routes['route:GET:/admin/orders']['meta']['generated_from'])->toBe(['kind' => 'database', 'table' => 'menu_items']);
+    $graph = json_decode(file_get_contents("{$this->shop}/storage/mapit/graph.json"), true);
+    expect(array_column($graph['nodes'], null, 'id')['table:menu_items']['meta']['feeds_routes'])->toBe(['routes/menu.php:9']);
+});
+
+it('writes the same sites from the code alone, without counts', function () {
+    $this->shop = originsApp();
+
+    $result = Scanner::staticOnly()->scan($this->shop);
+    $nodes = array_column(array_map(static fn ($node): array => $node->toArray(), $result->graph->nodes()), null, 'id');
+
+    expect($result->metadata['route_sites'])->toEqual(ORIGINS_SITES)
+        ->and($result->metadata['route_origins'])->toBe(['mode' => 'static', 'untraced' => 0])
+        ->and($nodes['table:menu_items']['meta']['feeds_routes'])->toBe(['routes/menu.php:9'])
+        // No route is built from the data.
+        ->and(array_keys(array_filter($nodes, static fn (array $n): bool => $n['type'] === 'route' && $n['file'] !== null)))->toBe(['route:GET:/']);
+});
+
+it('joins routes registered by statements written over several lines', function () {
+    $this->shop = originsApp();
+    $added = <<<'PHP'
+
+    foreach (['alpha', 'beta'] as $page) {
+        Route::resource(
+            $page,
+            \App\Http\Controllers\StockController::class
+        );
+        Route::resource("{$page}-logs", \App\Http\Controllers\StockController::class)
+            ->only(
+                'index'
+            );
+        Route::get(
+            "one/{$page}",
+            [\App\Http\Controllers\StockController::class, 'index']
+        )
+            ->name("one.{$page}");
+        Route::middleware('web')
+            ->prefix($page)
+            ->group(
+                function () {
+                    Route::view('inside', 'home');
+                }
+            );
+    }
+    PHP;
+    file_put_contents("{$this->shop}/routes/web.php", $added."\n", FILE_APPEND);
+
+    ['metadata' => $metadata] = originsScan($this->shop);
+
+    $unclassified = array_filter($metadata['route_sites'], static fn (array $site): bool => ! isset($site['kind']));
+    $empty = array_filter($metadata['route_sites'], static fn (array $site): bool => $site['routes'] === 0);
+    expect(array_values($unclassified))->toBe([])
+        ->and(array_values($empty))->toBe([]);
 });
 
 it('does not mark a route the static reader matched by the fallback', function () {
     $this->shop = originsApp();
     // The prefix is unreadable, so the ids differ and the match is by name and action.
-    $added = "\nRoute::prefix(config('shop.admin_prefix', 'panel'))->group(function () {\n    Route::get('stocktakes', [\\App\\Http\\Controllers\\StockController::class, 'index'])->name('stocktakes');\n});\n";
+    $added = "\nRoute::prefix(config('shop.admin_prefix', 'panel'))->group(function () {\n    Route::get('stocktakes', [\App\\Http\\Controllers\\StockController::class, 'index'])->name('stocktakes');\n});\n";
     file_put_contents("{$this->shop}/routes/web.php", $added, FILE_APPEND);
 
     ['routes' => $routes, 'metadata' => $metadata] = originsScan($this->shop);
@@ -164,7 +231,7 @@ it('marks a route the app registers for a package controller', function () {
 
     expect($routes['route:GET:/kit/a']['meta'])->toMatchArray(['dynamic' => true, 'vendor' => true])
         ->and($routes['route:GET:/kit/a']['file'] ?? null)->toBeNull()
-        ->and($metadata['route_sites'][0])->toBe(['file' => 'routes/web.php', 'line' => $line, 'routes' => 3]);
+        ->and($metadata['route_sites'][0])->toEqual(['file' => 'routes/web.php', 'line' => $line, 'routes' => 3, 'kind' => 'array', 'count' => 3]);
 });
 
 it('keeps package and framework routes without a file of their own', function () {
@@ -190,7 +257,7 @@ it('keeps package and framework routes without a file of their own', function ()
 
 it('records a resource at the statement that registers it', function () {
     $this->shop = originsApp();
-    file_put_contents("{$this->shop}/routes/web.php", "\nRoute::resource('stocktakes', \\App\\Http\\Controllers\\StockController::class)->only('index');\n", FILE_APPEND);
+    file_put_contents("{$this->shop}/routes/web.php", "\nRoute::resource('stocktakes', \App\\Http\\Controllers\\StockController::class)->only('index');\n", FILE_APPEND);
     $line = count(file("{$this->shop}/routes/web.php"));
 
     ['routes' => $routes] = originsScan($this->shop);
@@ -225,7 +292,8 @@ it('says the routes are cached and traces nothing', function () {
         // Cached routes have no site: what the static reader missed is still marked, and nothing is grouped.
         ->and($routes['route:GET:/reports/sales']['meta']['dynamic'])->toBeTrue()
         ->and($routes['route:GET:/shopkit/status']['meta'])->not->toHaveKey('dynamic')
-        ->and($metadata)->not->toHaveKey('route_sites')
+        // The code still says where routes are generated; nothing says how many came from where.
+        ->and($metadata['route_sites'])->toEqual(ORIGINS_SITES)
         // Mapit never clears the cache.
         ->and(is_file("{$this->shop}/bootstrap/cache/routes-v7.php"))->toBeTrue();
 });

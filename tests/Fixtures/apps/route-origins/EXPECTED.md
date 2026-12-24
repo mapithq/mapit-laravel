@@ -2,7 +2,7 @@
 
 An invented shop. It holds one of each way of registering a route that a reader of the code cannot list, and the keys
 ADR 0042 says Mapit writes about them. The keys are in `docs/graph-schema.md`, "Route origins". The tables describe
-the finished work: **`generated_from`, `feeds_routes`, the sites' `kind` and `may_be_generated` are not written yet**.
+the finished work: **`may_be_generated` is not written yet**.
 The last section says what a scan reports today.
 
 `shop-panel/` in this folder is a separate app, for `mapit:scan --host`, with its own `EXPECTED.md`.
@@ -96,18 +96,6 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 
 ## Today
 
-A runtime scan writes the `registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`,
-`registered_by` and `dynamic` of the tables above, the `file` / `line` of the routes the static reader did not find, and
-`metadata.route_origins`. It writes no `generated_from` or `feeds_routes`, and `route('admin.orders.export')` is still
-`broken_link`, `high`. A static scan reads only `GET /` and writes no site.
-
-`metadata.route_sites` has no `kind`, and each route counts at its own `registered_at`, so the two module routes are two
-sites, not two routes of the `require` at routes/web.php:13:
-
-| Site | `routes` |
-|---|---|
-| routes/menu.php:9 | 2 |
-| routes/web.php:9 | 2 |
-| routes/web.php:16 | 2 |
-| routes/modules/blog.php:6 | 1 |
-| routes/modules/stock.php:6 | 1 |
+A runtime scan writes the routes, keys and sites above. A static scan reads only `GET /` and writes the four sites
+without `routes`, and `feeds_routes` on `table:menu_items`. `route('admin.orders.export')` is still `broken_link`,
+`high`: `may_be_generated` is not written yet.

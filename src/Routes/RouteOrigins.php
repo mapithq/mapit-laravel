@@ -104,15 +104,21 @@ final class RouteOrigins
     }
 
     /**
-     * The `dynamic` routes by the line that registered them, the line with the most first, then by file and line.
-     * A route with no `registered_at` is in no site.
+     * The `dynamic` routes by the site they count at: the classified site their `registered_at` or, failing that,
+     * their `registered_via` names, else their `registered_at`. A route with no `registered_at` is in no site.
      *
      * @param  list<RouteDefinition>  $routes
-     * @return list<array{file: string, line: int, routes: int}>
+     * @param  list<array<string, mixed>>  $classified  the sites the static reader found
+     * @return array<string, list<string>> route ids by `file:line`
      */
-    public static function sites(array $routes): array
+    public static function assign(array $routes, array $classified = []): array
     {
-        $sites = $counted = [];
+        $known = [];
+        foreach ($classified as $site) {
+            $known["{$site['file']}:{$site['line']}"] = true;
+        }
+
+        $assigned = $counted = [];
         foreach ($routes as $route) {
             $at = $route->origin['registered_at'] ?? null;
             if (! $route->dynamic || $at === null || isset($counted[$route->id()])) {
@@ -120,12 +126,46 @@ final class RouteOrigins
             }
             $counted[$route->id()] = true;
             $key = "{$at['file']}:{$at['line']}";
-            $sites[$key] ??= [...$at, 'routes' => 0];
-            $sites[$key]['routes']++;
+            foreach ([$at, ...($route->origin['registered_via'] ?? [])] as $frame) {
+                if (isset($known["{$frame['file']}:{$frame['line']}"])) {
+                    $key = "{$frame['file']}:{$frame['line']}";
+                    break;
+                }
+            }
+            $assigned[$key][] = $route->id();
+        }
+
+        return $assigned;
+    }
+
+    /**
+     * `metadata.route_sites`: the classified sites and the other lines that registered `dynamic` routes, the one
+     * with the most first, then by file and line.
+     *
+     * @param  list<RouteDefinition>  $routes
+     * @param  list<array<string, mixed>>  $classified
+     * @param  bool  $counts  false when nothing was traced: no site then says how many routes it gave
+     * @return list<array<string, mixed>>
+     */
+    public static function sites(array $routes, array $classified = [], bool $counts = true): array
+    {
+        $assigned = $counts ? self::assign($routes, $classified) : [];
+
+        $sites = [];
+        foreach ($classified as $site) {
+            $key = "{$site['file']}:{$site['line']}";
+            $count = $counts ? ['routes' => count($assigned[$key] ?? [])] : [];
+            $sites[$key] = ['file' => $site['file'], 'line' => $site['line'], ...$count, ...array_diff_key($site, ['file' => 1, 'line' => 1])];
+        }
+        foreach ($assigned as $key => $ids) {
+            if (! isset($sites[$key])) {
+                $colon = strrpos($key, ':');
+                $sites[$key] = ['file' => substr($key, 0, $colon), 'line' => (int) substr($key, $colon + 1), 'routes' => count($ids)];
+            }
         }
 
         $sites = array_values($sites);
-        usort($sites, static fn (array $a, array $b): int => $b['routes'] <=> $a['routes']
+        usort($sites, static fn (array $a, array $b): int => ($b['routes'] ?? 0) <=> ($a['routes'] ?? 0)
             ?: strcmp($a['file'], $b['file']) ?: $a['line'] <=> $b['line']);
 
         return $sites;

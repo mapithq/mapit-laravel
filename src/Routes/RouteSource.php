@@ -2,6 +2,7 @@
 
 namespace Mapit\Routes;
 
+use Closure;
 use Mapit\Controllers\ClassKinds;
 use Mapit\Support\ProjectFiles;
 use Throwable;
@@ -15,12 +16,17 @@ final class RouteSource
 {
     /**
      * @param  string|null  $fallback  set to why the router was not used; null when it was
+     * @param  Closure(list<array<string, mixed>>): void|null  $sites  given the places that generate routes (ADR 0042)
      * @return list<RouteDefinition>
      */
-    public static function definitions(ProjectFiles $files, ?RuntimeRouteReader $runtime = null, ?string &$fallback = null): array
+    public static function definitions(ProjectFiles $files, ?RuntimeRouteReader $runtime = null, ?string &$fallback = null, ?Closure $sites = null): array
     {
         $fallback = $runtime === null ? 'No booted application to read a router from.' : null;
-        $definitions = self::components((new StaticRouteReader($runtime?->anyVerbs()))->read($files), $files);
+        $reader = new StaticRouteReader($runtime?->anyVerbs(), $sites === null ? null : new RouteSiteFinder($files));
+        $definitions = self::components($reader->read($files), $files);
+        if ($sites !== null) {
+            $sites($reader->sites());
+        }
 
         if ($runtime !== null) {
             try {
