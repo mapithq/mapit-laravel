@@ -512,7 +512,15 @@ connection, the query builder or raw SQL is a `reads` or `writes` edge from the 
 additive, so `schema_version` stays 1.
 
 **Built so far:** query builder calls (`via: query-builder`) on a literal table name or a class constant of the app,
-and the unresolved entries below. Raw SQL and its `raw-sql` reason are planned.
+raw SQL (`via: raw-sql`), and the unresolved entries below.
+
+Raw SQL is read only from a string literal that holds one simple statement (the grammar is in the ADR). Its `method` is
+the called method (`select`, `statement`, ...), its `operation` is what the SQL does to that table, and `table_via`
+is `literal`. One statement can write some tables and read others (`INSERT ... SELECT`, `UPDATE ... JOIN`,
+`DELETE a FROM a JOIN b`): a written table has `role: target`; a read one is `join`, or `subquery` for the first table
+of the `SELECT` that feeds an insert; a plain `SELECT` has `target` then `join`. A statement is never read in part. A statement that touches no rows (DDL, `set`, `select 1`) gives no edge and no entry.
+Any other SQL that cannot be read has the reason `raw-sql` and the operation of the method (`unknown` for
+`statement`, `unprepared` and `affectingStatement`).
 
 | Edge meta | Values |
 |---|---|

@@ -158,6 +158,7 @@ Reads each routed action's body and follows the services it calls, up to
 | `Controllers\ClassKinds` | What a class is, and which policy a model has. |
 | `Controllers\Implementations` | Which app classes can answer a call on an interface: provider bindings, else `implements` (ADR 0022). |
 | `Controllers\DbQueries` | What query builder method names do, and how a table name is read (ADR 0038). `MethodAnalyzer` reads class constants and says why a name cannot be read; `ChainWalker` notes those queries on the actor and `Resolver` lists them in `metadata.unresolved`. |
+| `Controllers\RawSql` | Pure: the tables and operation of a hand-written SQL statement, by a strict grammar, or null when it cannot be read (ADR 0038). |
 | `Controllers\EloquentMethods` | Read and write method names. |
 
 ### External APIs (`src/Externals`, `Controllers\ExternalTargets`, `Resolve\ExternalUsage`)
