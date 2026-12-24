@@ -7,7 +7,9 @@ use Mapit\Controllers\DbQueries;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
+use PhpParser\Node\InterpolatedStringPart;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\InterpolatedString;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 
@@ -35,11 +37,34 @@ final class RouteSites
 
     private const DEPTH = 5;
 
+    private const FACADES = 'Illuminate\Support\Facades\\';
+
+    private const FINDER = 'Symfony\Component\Finder\Finder';
+
+    private const COLLECTIONS = ['Illuminate\Support\Collection', 'Illuminate\Database\Eloquent\Collection'];
+
+    private const PATH_HELPERS = ['base_path', 'app_path', 'resource_path', 'config_path', 'database_path', 'storage_path', 'public_path', 'lang_path'];
+
     /**
      * @param  Closure(string): bool  $isModel  whether the class is a model the app declares
      * @param  Closure(Expr, string): string  $written  the expression as the source says it
+     * @param  Closure(string): bool  $declared  whether the app declares the class
      */
-    public function __construct(private readonly Closure $isModel, private readonly Closure $written) {}
+    public function __construct(private readonly Closure $isModel, private readonly Closure $written, private readonly Closure $declared) {}
+
+    /**
+     * Whether a resolved class name is the class meant: by its full name, or by the global alias unless the app
+     * declares a class of that name. A short name alone says nothing (an app may have a model `Route` or `File`).
+     */
+    public function is(string $class, string $full, ?string $alias = null): bool
+    {
+        return $class === $full || ($class === $alias && ! ($this->declared)($class));
+    }
+
+    public function isFacade(string $class, string $facade): bool
+    {
+        return $this->is($class, self::FACADES.$facade, $facade);
+    }
 
     /**
      * @param  Closure(string): ?Expr  $lookup  what a variable holds, when it is assigned exactly once
@@ -78,7 +103,7 @@ final class RouteSites
         if ($root instanceof Expr\StaticCall && $root->class instanceof Name && $root->name instanceof Node\Identifier) {
             return $this->fromStatic($root, $calls, $file, $iterated, $next);
         }
-        if ($root instanceof Expr\New_ && $root->class instanceof Name && $root->class->getLast() === 'Finder') {
+        if ($root instanceof Expr\New_ && $root->class instanceof Name && $this->is($root->class->toString(), self::FINDER)) {
             return $this->finder($calls, $file);
         }
         if ($root !== $expr && ($root instanceof Expr\Array_ || $root instanceof Expr\Variable)) {
@@ -119,16 +144,35 @@ final class RouteSites
         return [$expr, $calls];
     }
 
-    /** Whether a string literal in the expression could be an absolute path: no path reaches the graph. */
+    /**
+     * Whether a string in the expression could be an absolute path: no path reaches the graph. What a path helper
+     * is given is relative, and so is what follows something in a concatenation.
+     */
     public static function absolute(Expr $expr): bool
     {
-        // The right side of a concatenation follows something, so it may start with a `/`.
-        $right = [];
-        foreach ((new NodeFinder)->findInstanceOf($expr, Expr\BinaryOp\Concat::class) as $concat) {
-            $right[spl_object_id($concat->right)] = true;
+        $finder = new NodeFinder;
+        $relative = [];
+        foreach ($finder->findInstanceOf($expr, Expr\BinaryOp\Concat::class) as $concat) {
+            $relative[spl_object_id($concat->right)] = true;
         }
-        foreach ((new NodeFinder)->findInstanceOf($expr, String_::class) as $string) {
-            if (! isset($right[spl_object_id($string)]) && preg_match('#^([/\\\\]|[A-Za-z]:[/\\\\]|file://)#', $string->value) === 1) {
+        foreach ($finder->findInstanceOf($expr, Expr\FuncCall::class) as $call) {
+            if ($call->name instanceof Name && in_array($call->name->getLast(), self::PATH_HELPERS, true) && ($call->args[0] ?? null) instanceof Arg) {
+                $head = $call->args[0]->value;
+                while ($head instanceof Expr\BinaryOp\Concat) {
+                    $head = $head->left;
+                }
+                $relative[spl_object_id($head)] = true;
+            }
+        }
+        $strings = $finder->find($expr, static fn (Node $n): bool => $n instanceof String_ || $n instanceof InterpolatedString);
+        foreach ($strings as $string) {
+            if (isset($relative[spl_object_id($string)])) {
+                continue;
+            }
+            // An interpolated string starts with its first part, when that part is text.
+            $start = $string instanceof String_ ? $string : ($string->parts[0] ?? null);
+            if (($start instanceof String_ || $start instanceof InterpolatedStringPart)
+                && preg_match('#^([/\\\\]|[A-Za-z]:[/\\\\]|file://)#', $start->value) === 1) {
                 return true;
             }
         }
@@ -186,7 +230,7 @@ final class RouteSites
     private function contentsPath(Expr $expr): ?Expr
     {
         $read = ($expr instanceof Expr\FuncCall && $expr->name instanceof Name && strtolower($expr->name->getLast()) === 'file_get_contents')
-            || ($expr instanceof Expr\StaticCall && $expr->class instanceof Name && $expr->class->getLast() === 'File'
+            || ($expr instanceof Expr\StaticCall && $expr->class instanceof Name && $this->isFacade($expr->class->toString(), 'File')
                 && $expr->name instanceof Node\Identifier && $expr->name->toString() === 'get');
 
         return $read && ($expr->args[0] ?? null) instanceof Arg ? $expr->args[0]->value : null;
@@ -195,32 +239,31 @@ final class RouteSites
     private function fromStatic(Expr\StaticCall $root, array $calls, string $file, bool $iterated, Closure $next): array
     {
         $class = $root->class->toString();
-        $short = $root->class->getLast();
         $method = strtolower($root->name->toString());
         $first = ($root->args[0] ?? null) instanceof Arg ? $root->args[0]->value : null;
         $names = [$method, ...array_map(static fn (array $c): string => is_string($c['name']) ? strtolower($c['name']) : '', $calls)];
 
-        if ($short === 'Config') {
+        if ($this->isFacade($class, 'Config')) {
             return in_array($method, ['get', 'array'], true) && $first instanceof String_
                 ? $this->keeping(['kind' => 'config', 'key' => $first->value], $calls) : $this->unknown();
         }
-        if ($short === 'File') {
+        if ($this->isFacade($class, 'File')) {
             if (in_array($method, ['files', 'allfiles', 'glob'], true) && $first !== null) {
                 return $this->keeping($this->with('files', 'pattern', $first, $file), $calls);
             }
 
             return $method === 'json' && $first !== null ? $this->keeping($this->with('data_file', 'path', $first, $file), $calls) : $this->unknown();
         }
-        if ($short === 'Collection') {
+        if (in_array($class, self::COLLECTIONS, true)) {
             return $method === 'make' && $first !== null ? $this->keeping($next($first), $calls) : $this->unknown();
         }
-        if ($short === 'Finder') {
+        if ($this->is($class, self::FINDER)) {
             return $this->finder($calls, $file);
         }
         if (array_intersect($names, self::ONE_ROW) !== [] || (! $iterated && array_intersect($names, self::READS) === [])) {
             return $this->unknown();
         }
-        if ($short === 'DB') {
+        if ($this->isFacade($class, 'DB')) {
             return $this->database($root, $calls);
         }
 

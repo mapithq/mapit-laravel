@@ -243,6 +243,7 @@ it('finds an app macro that registers routes, defined in another file', function
     $provider = <<<'PHP'
     <?php
     namespace App\Providers;
+    use Illuminate\Support\Facades\Route;
     class AppServiceProvider extends \Illuminate\Support\ServiceProvider {
         public function boot(): void {
             Route::macro('shopResource', function (string $name) {
@@ -255,7 +256,7 @@ it('finds an app macro that registers routes, defined in another file', function
 
     $sites = webSites("Route::shopResource('orders');\nRoute::middleware('web')->shopResource('items');\nRoute::nothing();\nforeach (config('a') as \$x) {\n    Route::shopResource(\$x);\n}", ['app/Providers/AppServiceProvider.php' => $provider]);
 
-    $macro = ['kind' => 'macro', 'macro' => 'shopResource', 'defined_at' => ['file' => 'app/Providers/AppServiceProvider.php', 'line' => 5]];
+    $macro = ['kind' => 'macro', 'macro' => 'shopResource', 'defined_at' => ['file' => 'app/Providers/AppServiceProvider.php', 'line' => 6]];
     expect($sites)->toBe([
         'routes/web.php:2' => $macro,
         'routes/web.php:3' => $macro,
@@ -340,3 +341,62 @@ it('reads a callback a provider hands to the container', function () {
 
     expect(sitesOf(['app/Providers/MenuServiceProvider.php' => $provider]))->toBe(['app/Providers/MenuServiceProvider.php:7' => ['kind' => 'config', 'key' => 'menu']]);
 });
+
+it('does not take an app class for a router because of its name', function (string $class) {
+    $provider = "<?php\nnamespace App\\Providers;\nuse App\\Models\\{$class};\nclass LineServiceProvider extends \\Illuminate\\Support\\ServiceProvider {\n    public function boot(): void {\n        foreach (config('lines') as \$line) {\n            {$class}::where('line', \$line)->get(\$line);\n            {$class}::get(\$line);\n            {$class}::path(\$line);\n        }\n        {$class}::macro('lines', function () {\n            \\Illuminate\\Support\\Facades\\Route::view('lines', 'x');\n        });\n    }\n}\n";
+    $model = "<?php\nnamespace App\\Models;\nclass {$class} extends \\Illuminate\\Database\\Eloquent\\Model {}\n";
+
+    expect(sitesOf([
+        'app/Providers/LineServiceProvider.php' => $provider,
+        "app/Models/{$class}.php" => $model,
+        'routes/web.php' => "<?php\nRoute::lines();\n",
+        'composer.lock' => '{"packages":[{"name":"laravel/folio"}]}',
+    ]))->toBe([]);
+})->with(['Route', 'Router', 'Folio']);
+
+it('knows the router by its facade, its alias and its variable', function (string $call) {
+    $sites = webSites("use Illuminate\\Support\\Facades\\Route as Web;\nforeach (config('lines') as \$uri) {\n    {$call}(\$uri, 'x');\n}");
+
+    expect($sites)->toBe(['routes/web.php:4' => ['kind' => 'config', 'key' => 'lines']]);
+})->with([
+    'the global alias' => ['\Route::view'],
+    'the facade under another name' => ['Web::view'],
+    'the router variable' => ['$router->view'],
+    'the router from the container' => ["app('router')->view"],
+]);
+
+it('reads a model as a model when a facade or a helper class has its name', function (string $class) {
+    $sites = webSites("use App\\Models\\{$class};\nforeach ({$class}::all() as \$row) {\n    Route::view(\$row, 'x');\n}", [
+        "app/Models/{$class}.php" => "<?php\nnamespace App\\Models;\nclass {$class} extends \\Illuminate\\Database\\Eloquent\\Model {}\n",
+    ]);
+
+    expect($sites)->toBe(['routes/web.php:4' => ['kind' => 'database', 'model' => "App\\Models\\{$class}"]]);
+})->with(['Collection', 'File', 'Config', 'DB', 'Finder']);
+
+it('does not read another class as a facade because of its name', function (string $call) {
+    $class = strstr($call, '::', true);
+    $sites = webSites("use App\\Support\\{$class};\nforeach ({$call} as \$row) {\n    Route::view(\$row, 'x');\n}");
+
+    expect($sites)->toBe(['routes/web.php:4' => ['kind' => 'unknown']]);
+})->with(["Config::get('a')", "DB::table('a')->get()", "File::allFiles('a')", "Collection::make(['a'])"]);
+
+it('writes no absolute path from an interpolated string', function (string $pattern) {
+    $sites = webSites("\$dir = 'x';\nif (is_dir({$pattern})) {\n    foreach (glob({$pattern}) as \$file) {\n        require \$file;\n    }\n}");
+
+    // The heredoc spans lines, so only what the site says is compared.
+    expect(array_values($sites))->toBe([['kind' => 'files', 'guard' => ['?']]]);
+})->with([
+    'interpolated' => ['"/srv/data/{$dir}/*.php"'],
+    'joined after interpolating' => ['"/srv/data/{$dir}" . "/*.php"'],
+    'a heredoc' => ["<<<P\n/srv/data/{\$dir}\nP"],
+]);
+
+it('keeps a path written for a path helper', function (string $pattern) {
+    $sites = webSites("\$area = 'x';\nif (is_dir({$pattern})) {\n    foreach (glob({$pattern}) as \$file) {\n        require \$file;\n    }\n}");
+
+    expect($sites)->toBe(['routes/web.php:5' => ['kind' => 'files', 'pattern' => $pattern, 'guard' => ["is_dir({$pattern})"]]]);
+})->with([
+    'base_path' => ["base_path('/routes/modules/*.php')"],
+    'app_path, interpolated' => ['app_path("/Modules/{$area}/*.php")'],
+    'resource_path, joined' => ["resource_path('/routes/' . \$area)"],
+]);

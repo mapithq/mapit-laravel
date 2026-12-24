@@ -40,6 +40,10 @@ final class RouteSiteFinder
 
     private const ATTRIBUTES = 'Spatie\\RouteAttributes\\Attributes\\';
 
+    private const ROUTING = ['Illuminate\Routing\Router', 'Illuminate\Routing\RouteRegistrar'];
+
+    private const FOLIO = 'Laravel\Folio\Folio';
+
     private const ROUTE_ATTRIBUTES = ['Get', 'Post', 'Put', 'Patch', 'Delete', 'Options', 'Any', 'Route', 'Fallback', 'Resource', 'ApiResource'];
 
     private readonly RouteSites $sites;
@@ -60,8 +64,13 @@ final class RouteSiteFinder
 
     public function __construct(private readonly ProjectFiles $files)
     {
-        $this->kinds = new ClassKinds(new ClassLocator($files), $files);
-        $this->sites = new RouteSites(fn (string $class): bool => $this->kinds->of($class) === ClassKinds::MODEL, $this->written(...));
+        $locator = new ClassLocator($files);
+        $this->kinds = new ClassKinds($locator, $files);
+        $this->sites = new RouteSites(
+            fn (string $class): bool => $this->kinds->of($class) === ClassKinds::MODEL,
+            $this->written(...),
+            static fn (string $class): bool => $locator->declaration($class) !== null,
+        );
     }
 
     /**
@@ -374,10 +383,16 @@ final class RouteSiteFinder
 
     private function isRouter(Expr $root): bool
     {
-        return ($root instanceof Expr\StaticCall && $root->class instanceof Name && in_array($root->class->getLast(), ['Route', 'Router'], true))
+        return ($root instanceof Expr\StaticCall && $root->class instanceof Name && $this->isRoutingClass($root->class->toString()))
             || ($root instanceof Expr\Variable && $root->name === 'router')
             || ($root instanceof Expr\FuncCall && $root->name instanceof Name && $root->name->getLast() === 'app'
                 && ($root->args[0] ?? null) instanceof Arg && $root->args[0]->value instanceof String_ && $root->args[0]->value->value === 'router');
+    }
+
+    /** The `Route` facade or its alias, or the classes behind it. */
+    private function isRoutingClass(string $class): bool
+    {
+        return in_array($class, self::ROUTING, true) || $this->sites->isFacade($class, 'Route');
     }
 
     /**
@@ -656,8 +671,8 @@ final class RouteSiteFinder
                 if (! str_contains($this->files->read($file), '::macro')) {
                     continue;
                 }
-                $calls = (new NodeFinder)->find($this->files->stmts($file), static fn (Node $n): bool => $n instanceof Expr\StaticCall
-                    && $n->class instanceof Name && in_array($n->class->getLast(), ['Route', 'Router', 'RouteRegistrar'], true)
+                $calls = (new NodeFinder)->find($this->files->stmts($file), fn (Node $n): bool => $n instanceof Expr\StaticCall
+                    && $n->class instanceof Name && $this->isRoutingClass($n->class->toString())
                     && $n->name instanceof Node\Identifier && $n->name->toString() === 'macro');
             } catch (Throwable) {
                 continue;
@@ -680,7 +695,7 @@ final class RouteSiteFinder
             || (($n instanceof Expr\StaticCall || $n instanceof Expr\MethodCall)
                 && (! $n->name instanceof Node\Identifier || in_array($n->name->toString(), self::REGISTER, true))
                 && ($n instanceof Expr\StaticCall
-                    ? $n->class instanceof Name && in_array($n->class->getLast(), ['Route', 'Router'], true)
+                    ? $n->class instanceof Name && $this->isRoutingClass($n->class->toString())
                     : $this->onRouter($n)))) !== null;
     }
 
@@ -729,11 +744,11 @@ final class RouteSiteFinder
     {
         foreach ([...$this->files->app(), ...$this->files->routes()] as $file) {
             try {
-                if (! str_contains($this->files->read($file), 'Folio::')) {
+                if (! str_contains($this->files->read($file), 'Folio')) {
                     continue;
                 }
-                $calls = (new NodeFinder)->find($this->files->stmts($file), static fn (Node $n): bool => $n instanceof Expr\StaticCall
-                    && $n->class instanceof Name && $n->class->getLast() === 'Folio'
+                $calls = (new NodeFinder)->find($this->files->stmts($file), fn (Node $n): bool => $n instanceof Expr\StaticCall
+                    && $n->class instanceof Name && $this->sites->is($n->class->toString(), self::FOLIO, 'Folio')
                     && $n->name instanceof Node\Identifier && in_array($n->name->toString(), ['path', 'route'], true));
             } catch (Throwable) {
                 continue;

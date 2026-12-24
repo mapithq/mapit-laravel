@@ -205,6 +205,10 @@ As built (2026-12-24):
   `withRouting(pages:)` is not one.
 - A runtime scan lists every classified site, also with `routes: 0` (a table that was empty is why its names are
   missing). When nothing was traced (cached routes) sites have no `routes`.
+- The router, `DB`, `Config`, `File`, `Collection`, `Finder` and `Folio` are known by their full class name or the
+  global alias, never by the short name: an app model may be called `Route` or `File` (as in ADR 0038).
+- An absolute path is never written, also one inside an interpolated string. A path given to `base_path()`,
+  `app_path()` and the other path helpers is relative, with or without a leading `/`.
 - Nothing is evaluated: not a guard, not a pattern, and no migration, seeder, data file or database is read to build
   a route. A source written with an absolute path is left out of the site.
 - Not looked for: `map()`, `array_walk()` and `chunk()` callbacks, macros defined with `mixin()` or as a method
