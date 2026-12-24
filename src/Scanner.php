@@ -119,6 +119,9 @@ final class Scanner
                 if ($origins !== null) {
                     $mode['route_origins'] = $origins;
                 }
+                if ($reason === null && $extractor->sitesReport() !== []) {
+                    $mode['route_sites'] = $extractor->sitesReport();
+                }
                 if ($reason === null && $extractor->fallbackReport()['files'] > 0) {
                     $mode['route_fallback'] = $extractor->fallbackReport();
                 }
