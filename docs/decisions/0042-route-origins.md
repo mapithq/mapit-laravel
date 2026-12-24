@@ -207,6 +207,10 @@ As built (2026-12-24):
   missing). When nothing was traced (cached routes) sites have no `routes`.
 - The router, `DB`, `Config`, `File`, `Collection`, `Finder` and `Folio` are known by their full class name or the
   global alias, never by the short name: an app model may be called `Route` or `File` (as in ADR 0038).
+  `Routes\FrameworkNames` is that rule, shared with the static route reader. The router is the `Route` facade or alias,
+  `Router`, `RouteRegistrar`, or a class of the app that extends one of them. So `Route::get()` on a model registers
+  nothing, and neither does `Route` in a namespace that does not import it (PHP fails on that line). A `Route` class of a
+  package is not followed, even one that extends the facade: only the app's classes are read.
 - An absolute path is never written, also one inside an interpolated string. A path given to `base_path()`,
   `app_path()` and the other path helpers is relative, with or without a leading `/`.
 - Nothing is evaluated: not a guard, not a pattern, and no migration, seeder, data file or database is read to build

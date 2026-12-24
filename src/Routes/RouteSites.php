@@ -37,8 +37,6 @@ final class RouteSites
 
     private const DEPTH = 5;
 
-    private const FACADES = 'Illuminate\Support\Facades\\';
-
     private const FINDER = 'Symfony\Component\Finder\Finder';
 
     private const COLLECTIONS = ['Illuminate\Support\Collection', 'Illuminate\Database\Eloquent\Collection'];
@@ -48,23 +46,8 @@ final class RouteSites
     /**
      * @param  Closure(string): bool  $isModel  whether the class is a model the app declares
      * @param  Closure(Expr, string): string  $written  the expression as the source says it
-     * @param  Closure(string): bool  $declared  whether the app declares the class
      */
-    public function __construct(private readonly Closure $isModel, private readonly Closure $written, private readonly Closure $declared) {}
-
-    /**
-     * Whether a resolved class name is the class meant: by its full name, or by the global alias unless the app
-     * declares a class of that name. A short name alone says nothing (an app may have a model `Route` or `File`).
-     */
-    public function is(string $class, string $full, ?string $alias = null): bool
-    {
-        return $class === $full || ($class === $alias && ! ($this->declared)($class));
-    }
-
-    public function isFacade(string $class, string $facade): bool
-    {
-        return $this->is($class, self::FACADES.$facade, $facade);
-    }
+    public function __construct(private readonly Closure $isModel, private readonly Closure $written, private readonly FrameworkNames $names) {}
 
     /**
      * @param  Closure(string): ?Expr  $lookup  what a variable holds, when it is assigned exactly once
@@ -103,7 +86,7 @@ final class RouteSites
         if ($root instanceof Expr\StaticCall && $root->class instanceof Name && $root->name instanceof Node\Identifier) {
             return $this->fromStatic($root, $calls, $file, $iterated, $next);
         }
-        if ($root instanceof Expr\New_ && $root->class instanceof Name && $this->is($root->class->toString(), self::FINDER)) {
+        if ($root instanceof Expr\New_ && $root->class instanceof Name && $this->names->is($root->class->toString(), self::FINDER)) {
             return $this->finder($calls, $file);
         }
         if ($root !== $expr && ($root instanceof Expr\Array_ || $root instanceof Expr\Variable)) {
@@ -230,7 +213,7 @@ final class RouteSites
     private function contentsPath(Expr $expr): ?Expr
     {
         $read = ($expr instanceof Expr\FuncCall && $expr->name instanceof Name && strtolower($expr->name->getLast()) === 'file_get_contents')
-            || ($expr instanceof Expr\StaticCall && $expr->class instanceof Name && $this->isFacade($expr->class->toString(), 'File')
+            || ($expr instanceof Expr\StaticCall && $expr->class instanceof Name && $this->names->isFacade($expr->class->toString(), 'File')
                 && $expr->name instanceof Node\Identifier && $expr->name->toString() === 'get');
 
         return $read && ($expr->args[0] ?? null) instanceof Arg ? $expr->args[0]->value : null;
@@ -243,11 +226,11 @@ final class RouteSites
         $first = ($root->args[0] ?? null) instanceof Arg ? $root->args[0]->value : null;
         $names = [$method, ...array_map(static fn (array $c): string => is_string($c['name']) ? strtolower($c['name']) : '', $calls)];
 
-        if ($this->isFacade($class, 'Config')) {
+        if ($this->names->isFacade($class, 'Config')) {
             return in_array($method, ['get', 'array'], true) && $first instanceof String_
                 ? $this->keeping(['kind' => 'config', 'key' => $first->value], $calls) : $this->unknown();
         }
-        if ($this->isFacade($class, 'File')) {
+        if ($this->names->isFacade($class, 'File')) {
             if (in_array($method, ['files', 'allfiles', 'glob'], true) && $first !== null) {
                 return $this->keeping($this->with('files', 'pattern', $first, $file), $calls);
             }
@@ -257,13 +240,13 @@ final class RouteSites
         if (in_array($class, self::COLLECTIONS, true)) {
             return $method === 'make' && $first !== null ? $this->keeping($next($first), $calls) : $this->unknown();
         }
-        if ($this->is($class, self::FINDER)) {
+        if ($this->names->is($class, self::FINDER)) {
             return $this->finder($calls, $file);
         }
         if (array_intersect($names, self::ONE_ROW) !== [] || (! $iterated && array_intersect($names, self::READS) === [])) {
             return $this->unknown();
         }
-        if ($this->isFacade($class, 'DB')) {
+        if ($this->names->isFacade($class, 'DB')) {
             return $this->database($root, $calls);
         }
 

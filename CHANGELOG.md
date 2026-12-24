@@ -14,6 +14,7 @@ All notable changes to `mapit` will be documented in this file.
 - The contract for tracking queries that bypass Eloquent models (ADR 0038): `docs/graph-schema.md` describes the `reads` / `writes` edges to a `table` from the `DB` facade, the query builder and raw SQL, and a new `tests/Fixtures/apps/queries` app states what a scan must and must not find. Docs and tests only: a scan is unchanged until the code follows, and `schema_version` stays 1.
 
 ### Fixed
+- The static route reader no longer takes a class for the router by its short name: an app model or a package class called `Route` or `Router` registers nothing (ADR 0042).
 - Evidence snippets quote the right line in files with Arabic or other non-ASCII text: a byte inside some letters (0x85) no longer counts as a line break.
 
 ## 0.1.5
