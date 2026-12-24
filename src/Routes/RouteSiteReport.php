@@ -53,6 +53,24 @@ final class RouteSiteReport
     }
 
     /**
+     * The site a missing route name is reported with: the first with a `kind`, in the order of `route_sites`
+     * (most routes first, then file and line).
+     *
+     * @param  list<array<string, mixed>>  $sites
+     * @return array<string, mixed>|null
+     */
+    public static function generating(array $sites): ?array
+    {
+        foreach ($sites as $site) {
+            if (isset($site['kind'])) {
+                return $site;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Adds keys to a node that is on the map; one that no extractor gave a node stays off it.
      *
      * @param  array<string, mixed>  $meta

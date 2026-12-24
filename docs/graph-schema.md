@@ -419,8 +419,8 @@ route is known for the page).
 
 The keys of the route origins work, all optional and added, so `schema_version` stays 1. **Written today:**
 `registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`, `registered_by`, `dynamic`,
-`generated_from`, `feeds_routes`, `metadata.route_origins` and `metadata.route_sites`. `may_be_generated` is
-**not emitted yet**: it comes with the change that implements it.
+`generated_from`, `feeds_routes`, `metadata.route_origins`, `metadata.route_sites` and the `may_be_generated`
+reason.
 
 | Where | Key | Notes |
 |---|---|---|
@@ -434,7 +434,7 @@ The keys of the route origins work, all optional and added, so `schema_version` 
 | `table` node | `feeds_routes` | the `file:line` of each site that registers routes from the table, sorted. No node is added for it: a table nothing else puts on the map has none |
 | `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin. Absent when nothing traced and nothing is cached |
 | `metadata` | `route_sites` | registration sites that generate routes, one object each, as below |
-| `metadata.unresolved[].target` | `reason`, `site` | `reason: may_be_generated` for a missing route name when a site has a `kind`; `site` is `{file, line, kind}`. It comes before every other route reason |
+| `metadata.unresolved[].target` | `reason`, `site` | `reason: may_be_generated` for a route name, written out, that no route has, when a `route_sites` entry has a `kind`; `site` is `{file, line, kind}` of the first such entry. It replaces `computed_no_route`. Not for a name built at run time, a name some route has (with another method, or several routes), or a script's name that route names end with |
 
 A `route_sites` entry has `file`, `line` (the registering call: `Route::...`, a macro call or a `require`) and:
 
@@ -452,6 +452,16 @@ A `route_sites` entry has `file`, `line` (the registering call: `Route::...`, a 
 | `macro`, `defined_at` | `macro`: its name and the `{file, line}` of its definition |
 | `classes` | `attributes`: the number of classes |
 | `paths` | `folio`: the paths as written |
+
+What `metadata.problems` says about such a name (`mapit:doctor`):
+
+| Routes came from | `code` | `severity` | Says |
+|---|---|---|---|
+| the booted router | as without a site: `broken_link` for a link or form, `unresolved` for another reference | as without a site: `high` for a link or form, `medium` for another reference | the site named, and what it reads; for `database`, `config` and `data_file`, to check that the data exists in this environment |
+| the code alone (a static scan, or the app could not boot) | `unresolved` | the lower of `medium` and what it is without a site: `medium` for a link, form or other reference; nothing is raised | that Mapit cannot check the name |
+| Laravel's route cache (`route_origins.mode: cached`), with or without a site | unchanged (`broken_link` for a link or form) | unchanged | to run `php artisan route:clear` and scan again, instead of anything about a site |
+
+A link through a wrapper that checks `Route::has()` renders empty and is not reported, with or without a site.
 
 ## 7. Edge IDs
 

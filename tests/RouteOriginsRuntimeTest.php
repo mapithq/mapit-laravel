@@ -5,8 +5,7 @@ use Symfony\Component\Process\Process as SymfonyProcess;
 
 /*
  * `route-origins` booted as a real app by a real `artisan` process, so that the install rule, the entry script
- * and the backtraces are the ones a user gets. Ground truth: the fixture's EXPECTED.md, without
- * `may_be_generated`, which comes later.
+ * and the backtraces are the ones a user gets. Ground truth: the fixture's EXPECTED.md.
  */
 
 const ORIGINS_FIXTURE = __DIR__.'/Fixtures/apps/route-origins';
@@ -93,6 +92,21 @@ function originsScan(string $app, string ...$options): array
     return ['routes' => array_column($routes, null, 'id'), 'metadata' => $graph['metadata']];
 }
 
+/** @return array<string, array{problem: array|null, target: array|null}> the report on each missing name of home.blade.php */
+function originsMissing(array $metadata): array
+{
+    $targets = array_column($metadata['unresolved'], 'target', 'id');
+    $report = [];
+    foreach (['admin.orders.index', 'admin.orders.export'] as $name) {
+        $problem = array_values(array_filter($metadata['problems'], static fn (array $p): bool => str_contains($p['message'], "route('{$name}')")));
+        $report[$name] = ['problem' => $problem[0] ?? null, 'target' => $targets["route:?:{$name}"] ?? null];
+    }
+
+    return $report;
+}
+
+const ORIGINS_REASON = ['reason' => 'may_be_generated', 'site' => ['file' => 'routes/menu.php', 'line' => 9, 'kind' => 'database']];
+
 function at(string $reference): array
 {
     [$file, $line] = explode(':', $reference);
@@ -157,6 +171,19 @@ it('records where each route of the app was registered, as EXPECTED.md lists the
     expect(array_column($graph['nodes'], null, 'id')['table:menu_items']['meta']['feeds_routes'])->toBe(['routes/menu.php:9']);
 });
 
+it('keeps a missing name high when the app was booted, and says to check the data', function () {
+    $this->shop = originsApp();
+    ['metadata' => $metadata] = originsScan($this->shop);
+    ['admin.orders.index' => $index, 'admin.orders.export' => $export] = originsMissing($metadata);
+
+    // The row is there, so the router has the route; the seeder's third row is not.
+    expect($index)->toBe(['problem' => null, 'target' => null])
+        ->and($export['target'])->toMatchArray(ORIGINS_REASON)
+        ->and($export['problem'])->toMatchArray(['code' => 'broken_link', 'severity' => 'high', 'file' => 'resources/views/home.blade.php', 'line' => 3])
+        ->and($export['problem']['message'])->toContain('from the `menu_items` table (routes/menu.php:9) and has 3 other places')
+        ->and($export['problem']['fix'])->toBe('Check that the data exists in this environment (the `menu_items` table), or fix the name.');
+});
+
 it('writes the same sites from the code alone, without counts', function () {
     $this->shop = originsApp();
 
@@ -168,6 +195,11 @@ it('writes the same sites from the code alone, without counts', function () {
         ->and($nodes['table:menu_items']['meta']['feeds_routes'])->toBe(['routes/menu.php:9'])
         // No route is built from the data.
         ->and(array_keys(array_filter($nodes, static fn (array $n): bool => $n['type'] === 'route' && $n['file'] !== null)))->toBe(['route:GET:/']);
+
+    foreach (originsMissing($result->metadata) as $name => $report) {
+        expect($report['target'])->toMatchArray(ORIGINS_REASON, $name)
+            ->and($report['problem'])->toMatchArray(['code' => 'unresolved', 'severity' => 'medium'], $name);
+    }
 });
 
 it('joins routes registered by statements written over several lines', function () {
@@ -296,6 +328,12 @@ it('says the routes are cached and traces nothing', function () {
         ->and($metadata['route_sites'])->toEqual(ORIGINS_SITES)
         // Mapit never clears the cache.
         ->and(is_file("{$this->shop}/bootstrap/cache/routes-v7.php"))->toBeTrue();
+
+    $export = originsMissing($metadata)['admin.orders.export'];
+    expect($export['target'])->toMatchArray(ORIGINS_REASON)
+        ->and($export['problem'])->toMatchArray(['code' => 'broken_link', 'severity' => 'high'])
+        ->and($export['problem']['message'])->toContain('which the cached routes do not have', 'Routes are cached')->not->toContain('menu_items')
+        ->and($export['problem']['fix'])->toStartWith('Run php artisan route:clear and scan again.');
 });
 
 it('installs the tracing collection for Mapit commands only', function (array $arguments, bool $traced) {

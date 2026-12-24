@@ -23,7 +23,10 @@ use Mapit\Support\RelativeUrl;
  */
 final class Resolver
 {
-    public function resolve(Graph $graph, ProjectFiles $files): ResolveResult
+    /**
+     * @param  array<string, mixed>|null  $generating  the `route_sites` entry a missing route name is reported with, when the app generates routes
+     */
+    public function resolve(Graph $graph, ProjectFiles $files, ?array $generating = null): ResolveResult
     {
         $nodes = [];
         foreach ($graph->nodes() as $node) {
@@ -52,7 +55,7 @@ final class Resolver
         /** @var array<string, true> $replaced canonical placeholder ids whose edges all went to routes */
         $replaced = [];
 
-        $this->routes($graph, $nodes, $files, $renames, $unlinked, $byName, $bySuffix, $byAlias, $unresolved, $splits, $assets, $linked, $moved, $replaced);
+        $this->routes($graph, $nodes, $files, $renames, $unlinked, $byName, $bySuffix, $byAlias, $unresolved, $splits, $assets, $linked, $moved, $replaced, $generating);
         $this->pages($nodes, $files, $renames, $unlinked, $unresolved);
         $this->classes($nodes, $graph, $renames);
         $this->livewire($nodes, $unresolved);
@@ -166,7 +169,7 @@ final class Resolver
      * prefix) is first looked up in the app's own alias map (see RouteAliases), then may match
      * the one route whose name ends with `.` and that name: both inferred.
      */
-    private function routes(Graph $graph, array &$nodes, ProjectFiles $files, array &$renames, array &$unlinked, array &$byName, array &$bySuffix, array &$byAlias, array &$unresolved, array &$splits, array &$assets, array &$linked, array &$moved, array &$replaced): void
+    private function routes(Graph $graph, array &$nodes, ProjectFiles $files, array &$renames, array &$unlinked, array &$byName, array &$bySuffix, array &$byAlias, array &$unresolved, array &$splits, array &$assets, array &$linked, array &$moved, array &$replaced, ?array $generating): void
     {
         /** @var array<string, bool> $assetOnly canonical placeholder id => every edge to it is a link to a static file */
         $assetOnly = [];
@@ -274,8 +277,31 @@ final class Resolver
 
             $nodes[$key] = $this->placeholder($node);
             $unlinked[$key] = true;
-            $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null));
+            $target = $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null);
+            if ($generating !== null && $this->hasNoRoute($node, $names)) {
+                $target = [...$target, 'reason' => 'may_be_generated', 'site' => ['file' => $generating['file'], 'line' => $generating['line'], 'kind' => $generating['kind']]];
+            }
+            $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $target);
         }
+    }
+
+    /**
+     * Whether a placeholder asks for a route name, written out, that no route read has. A name some route has
+     * (several, or with another method) is not missing, and neither is a script's name that route names end with.
+     *
+     * @param  array<string, list<string>>  $names  route name => route ids
+     */
+    private function hasNoRoute(Node $node, array $names): bool
+    {
+        $name = $node->meta['name'] ?? null;
+        if (! is_string($name) || isset($names[$name]) || UnresolvedReference::isDynamicName($name)) {
+            return false;
+        }
+        if (($node->meta['suffix'] ?? false) !== true) {
+            return true;
+        }
+
+        return array_filter(array_keys($names), static fn (string|int $other): bool => str_ends_with((string) $other, ".{$name}")) === [];
     }
 
     /**
