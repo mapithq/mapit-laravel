@@ -27,6 +27,7 @@ use Mapit\Resolve\RouteMatcher;
 use Mapit\Routes\ClassLocator;
 use Mapit\Support\ProjectFiles;
 use Mapit\Support\RelativeUrl;
+use Mapit\Support\SourceLines;
 use Mapit\Support\StaticFiles;
 
 /**
@@ -456,7 +457,7 @@ final class InertiaExtractor implements Extractor
 
     private function evidence(ProjectFiles $files, string $file, int $line): Evidence
     {
-        $lines = preg_split('/\R/', $files->read($file)) ?: [];
+        $lines = SourceLines::split($files->read($file));
 
         return new Evidence($file, $line, self::NAME, $lines[$line - 1] ?? '');
     }

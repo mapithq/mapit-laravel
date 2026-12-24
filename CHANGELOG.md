@@ -10,6 +10,9 @@ All notable changes to `mapit` will be documented in this file.
 - A query builder call on a literal table name is now on the map (ADR 0038): `DB::table()`, an injected connection, `DB::connection()`, a builder held in a variable or returned, joins and subqueries give `reads` / `writes` edges from the action, service, job or listener to the `table`, with `meta.operation`, `via`, `table_via` and `role`. A scan of an app that queries without models has more edges and may have more `table` nodes. Class constants, raw SQL and the list of unreadable queries are not built yet; `schema_version` stays 1.
 - The contract for tracking queries that bypass Eloquent models (ADR 0038): `docs/graph-schema.md` describes the `reads` / `writes` edges to a `table` from the `DB` facade, the query builder and raw SQL, and a new `tests/Fixtures/apps/queries` app states what a scan must and must not find. Docs and tests only: a scan is unchanged until the code follows, and `schema_version` stays 1.
 
+### Fixed
+- Evidence snippets quote the right line in files with Arabic or other non-ASCII text: a byte inside some letters (0x85) no longer counts as a line break.
+
 ## 0.1.5
 
 ### Added
