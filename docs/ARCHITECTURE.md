@@ -26,7 +26,7 @@ There is no cache between runs yet: every scan parses the whole app
 |---|---|
 | `src/Scanner.php` | The pipeline: detect → files → extractors → resolver |
 | `src/Commands/` | `ScanCommand` (`php artisan mapit:scan [--json] [--output=] [--open] [--host=] [--scheme=] [--no-static-fallback]`), `DoctorCommand` (`php artisan mapit:doctor [--json] [--severity=]`), `ImpactCommand` (`php artisan mapit:impact {target} [--json] [--certain]`) |
-| `src/Impact/` | The backwards walk: `TargetResolver`, `ImpactAnalyzer`, `ImpactReport`, `ImpactRules` (ADR 0033) |
+| `src/Impact/` | The backwards walk: `TargetResolver`, `ImpactAnalyzer`, `ImpactReport`, `ImpactRules` (ADR 0033). A step into a table carries the query's `operation` and `role`, and a write is kept before a read (ADR 0038) |
 | `src/Doctor/` | Problem checks over the resolved graph (ADR 0032) |
 | `src/Graph/` | Graph value objects, no I/O |
 | `src/Detect/` | Stack detection (`StackDetector`, `Stack`, `FrontendTool`) |
@@ -293,7 +293,8 @@ result in `metadata.problems`, so the viewer and `mapit:doctor` show the same li
 |---|---|
 | `Doctor\Doctor` | Runs every check, sorts the problems (severity, code, file, line). Never changes the graph. |
 | `Doctor\GraphIndex` | The graph with edges indexed in and out, `metadata.unresolved` and the `ProjectFiles`. |
-| `Doctor\Checks\*` | One class per problem `code`: `BrokenLinks` (high), `MissingCsrf`, `MissingAuth`, `ModelsWithoutMigrations`, `UnresolvedReferences` (medium or low), `OrphanedRoutes`, `UnroutedActions`, `TablesWithoutModels` (low), `RouteConditionsConflict` (low: reads `meta.condition_conflict` of the route nodes, one problem per cause, and in runtime mode only a route the router did not register), `ConditionalRouteFiles` (medium, runtime mode only: re-reads the files with `StaticRouteReader` and compares the conditions that load each route file with the routes the router registered; needs `GraphIndex::scanMode`). `UnroutedActions` reads `app/Http/Controllers` itself, since the graph holds routed actions only. |
+| `Doctor\FrameworkTables` | The framework and package tables an app has without a model or a migration of its own. |
+| `Doctor\Checks\*` | One class per problem `code`: `BrokenLinks` (high), `MissingCsrf`, `MissingAuth`, `ModelsWithoutMigrations`, `UnresolvedReferences` (medium or low), `OrphanedRoutes`, `UnroutedActions`, `TablesWithoutModels` (low: not a table a query reads or writes), `TablesWithoutMigrations` (low, ADR 0038: a `certain` query builder or raw SQL edge to a table no app or package migration creates or names; silent with a schema dump), `RouteConditionsConflict` (low: reads `meta.condition_conflict` of the route nodes, one problem per cause, and in runtime mode only a route the router did not register), `ConditionalRouteFiles` (medium, runtime mode only: re-reads the files with `StaticRouteReader` and compares the conditions that load each route file with the routes the router registered; needs `GraphIndex::scanMode`). `UnroutedActions` reads `app/Http/Controllers` itself, since the graph holds routed actions only. |
 | `Commands\DoctorCommand` | Scans, prints each problem with its place and fix, writes nothing. Exit 1 when any problem is high, 2 for a bad `--severity`. |
 
 `tests/EndToEnd/ShopAccuracyTest.php` scores a whole scan of `shop` against `EXPECTED.md`

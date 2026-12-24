@@ -108,8 +108,9 @@ class ImpactCommand extends Command
         }
         $steps = array_map(function (array $step) use ($graph): string {
             $label = $graph->node($step['node'])->label ?? $step['node'];
+            $query = array_filter([$step['operation'] ?? null, in_array($step['role'] ?? null, ['join', 'subquery'], true) ? $step['role'] : null]);
             $text = match (true) {
-                in_array($step['edge_type'], ['reads', 'writes'], true) => "{$step['edge_type']} {$label}",
+                in_array($step['edge_type'], ['reads', 'writes'], true) => "{$step['edge_type']} {$label}".($query === [] ? '' : ' ('.implode(', ', $query).')'),
                 $step['edge_type'] === 'calls' && $step['method'] !== null => "{$label}::{$step['method']}()",
                 default => $label,
             };
