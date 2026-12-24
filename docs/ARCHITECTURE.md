@@ -318,6 +318,10 @@ time `HtmlWriter` inlines the style, Cytoscape, the script and the graph JSON
 into `template.html` and writes `index.html` next to `graph.json`
 (`Output\AtomicFile`). `--open` hands it to `Support\BrowserOpener`.
 
+A `reads` / `writes` edge from a query (ADR 0038) carries its operation in its label (`writes · upsert`, plus `join`
+or `subquery`) and is drawn in the table colour: solid for the query builder, dotted for raw SQL, and dashed like any
+other when `inferred`. A node with `meta.unresolved_queries` lists those lines with the reason of each.
+
 A **Problems** tab next to Map lists `metadata.problems` with severity toggles, a text filter, editor
 links and "Show on map". `#problems` in the address opens it; it is hidden for graphs written before it.
 
