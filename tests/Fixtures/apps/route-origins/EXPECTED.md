@@ -83,8 +83,8 @@ and `metadata.route_origins.mode: static`. The package's `loadRoutesFrom()` is n
 
 `target.site` is the first site with a `kind` in `route_sites`: `{file: routes/menu.php, line: 9, kind: database}`.
 
-The doctor reports these with the code `unresolved`. The static `route('admin.orders.index')` is `low` too. A booted
-scan says to check the data in `menu_items`. With the routes cached the reason stays, and the doctor says to clear the
+In a static scan the doctor reports both as `unresolved`, `low`. In a runtime scan `route('admin.orders.export')`
+stays `broken_link`, `high`, and the message says to check the data in `menu_items`. With the routes cached the reason stays, and the doctor says to clear the
 cache instead, as `broken_link`, `high`.
 
 ## Must not be emitted

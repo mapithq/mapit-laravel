@@ -140,12 +140,26 @@ it('is low in a static scan, since Mapit cannot check', function () {
 it('keeps the severity when the app was booted, and says to check the data', function () {
     $problems = generatedProblems(generatedScan(GENERATED_DATABASE), 'runtime');
 
-    expect($problems[GENERATED_PAGE])->toMatchArray(['code' => 'unresolved', 'severity' => 'high'])
+    expect($problems[GENERATED_PAGE])->toMatchArray(['code' => 'broken_link', 'severity' => 'high'])
         ->and($problems[GENERATED_PAGE]['message'])->toBe("\"Export\" points to route('admin.orders.export'), which has no route in this scan: the page fails to render. This app registers routes from the `menu_items` table (routes/web.php:8); the name may come from a row that is missing in this environment.")
         ->and($problems[GENERATED_PAGE]['fix'])->toBe('Check that the data exists in this environment (the `menu_items` table), or fix the name.')
         ->and($problems[GENERATED_ACTION])->toMatchArray(['code' => 'unresolved', 'severity' => 'medium'])
         ->and($problems[GENERATED_ACTION]['message'])->toContain('it throws when this line runs', 'may come from a row');
 });
+
+it('reports each missing name once, whoever asks for it', function (bool $booted, string $sites) {
+    $controller = str_replace('admin.orders.done', 'admin.orders.export', GENERATED_CONTROLLER);
+    $scan = generatedScan($sites, ['app/Http/Controllers/OrderController.php' => $controller]);
+    $result = Scanner::staticOnly()->scan($scan['root'], 'shop');
+
+    $problems = (new Doctor)->diagnose(
+        $result->graph, $result->metadata['unresolved'], ProjectFiles::for($scan['root']),
+        $booted ? 'runtime' : 'static', $result->metadata['route_sites'] ?? [],
+    );
+
+    // The link and the redirect ask for one name: the link reports it, the unresolved check stays silent.
+    expect(array_values(array_filter($problems, static fn ($p): bool => str_contains($p->message, "route('admin.orders.export')"))))->toHaveCount(1);
+})->with(['code only' => [false], 'booted' => [true]])->with(['with a site' => [GENERATED_DATABASE], 'without one' => ['']]);
 
 it('words each kind of site', function (array $site, string $source, bool $data) {
     $scan = generatedScan(GENERATED_DATABASE);

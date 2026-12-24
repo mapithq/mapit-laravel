@@ -179,7 +179,7 @@ it('keeps a missing name high when the app was booted, and says to check the dat
     // The row is there, so the router has the route; the seeder's third row is not.
     expect($index)->toBe(['problem' => null, 'target' => null])
         ->and($export['target'])->toMatchArray(ORIGINS_REASON)
-        ->and($export['problem'])->toMatchArray(['code' => 'unresolved', 'severity' => 'high', 'file' => 'resources/views/home.blade.php', 'line' => 3])
+        ->and($export['problem'])->toMatchArray(['code' => 'broken_link', 'severity' => 'high', 'file' => 'resources/views/home.blade.php', 'line' => 3])
         ->and($export['problem']['message'])->toContain('from the `menu_items` table (routes/menu.php:9) and has 3 other places')
         ->and($export['problem']['fix'])->toBe('Check that the data exists in this environment (the `menu_items` table), or fix the name.');
 });

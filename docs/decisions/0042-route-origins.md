@@ -246,8 +246,10 @@ As built (2026-12-24):
   names that one too and says to check its data (booted only).
 - The message never says that the name exists or that the site makes it: "may", and for `unknown` only that routes
   are generated there.
-- The doctor reports such a name with the code `unresolved` (the plan, 3.4), also for a link or form that would be
-  `broken_link`.
+- The code follows the severity. A booted scan keeps the code too (`broken_link` for a link or form): it is the broken
+  link it was, and a filter or a count on `broken_link` must not lose it. Only a scan of the code alone reports the
+  name as `unresolved`, `low` (the plan's 3.4 wrote `unresolved` when every such name was `low`).
+- No name is reported by both checks: a name a link or form uses is left to `BrokenLinks`.
 - Not marked: a name built at run time, a name some route has (with another method, or several routes), and a
   script's name that route names end with. None of these is a name with no route.
 - A link through a wrapper that checks `Route::has()` renders empty; it was not reported before and still is not.

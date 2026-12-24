@@ -64,8 +64,9 @@ final class BrokenLinks implements Check
         $hint = GeneratedNames::describe($index->routeSites, $booted, $name);
         $close = str_starts_with($did, 'Did you mean') ? ' '.strstr($did, '?', true).'?' : '';
 
+        // A booted app holds the generated routes, so the link is as broken as without a site: same code and severity.
         return [
-            UnresolvedReferences::CODE,
+            $booted ? self::CODE : UnresolvedReferences::CODE,
             $booted ? Severity::High : Severity::Low,
             $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'],
             $hint['fix'].$close,
