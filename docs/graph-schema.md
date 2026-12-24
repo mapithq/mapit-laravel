@@ -38,7 +38,7 @@ reasoning behind the main choices is in
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
 | `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query`, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view` (`table` for a `query` entry), with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
-| `problems` | object[] | What `mapit:doctor` reports (ADR 0032), most severe first: `code` (`broken_link`, `missing_csrf`, `missing_auth`, `orphaned_route`, `route_file_not_loaded_at_runtime`, `route_conditions_conflict`, `unrouted_action`, `model_without_migration`, `table_without_model`, `unresolved`), `severity` (`high`, `medium`, `low`), `message`, `fix`, and when known `file`, `line` (relative, 1-based) and `node` (the node it is about). |
+| `problems` | object[] | What `mapit:doctor` reports (ADR 0032), most severe first: `code` (`broken_link`, `missing_csrf`, `missing_auth`, `orphaned_route`, `route_file_not_loaded_at_runtime`, `route_conditions_conflict`, `unrouted_action`, `model_without_migration`, `table_without_model`, `table_without_migration`, `unresolved`), `severity` (`high`, `medium`, `low`), `message`, `fix`, and when known `file`, `line` (relative, 1-based) and `node` (the node it is about). |
 
 Metadata never contains absolute paths (they would leak the user's home folder).
 
@@ -512,7 +512,7 @@ connection, the query builder or raw SQL is a `reads` or `writes` edge from the 
 additive, so `schema_version` stays 1.
 
 **Built so far:** query builder calls (`via: query-builder`) on a literal table name or a class constant of the app,
-raw SQL (`via: raw-sql`), and the unresolved entries below.
+raw SQL (`via: raw-sql`), the unresolved entries below, and what `mapit:doctor` and `mapit:impact` say about them.
 
 Raw SQL is read only from a string literal that holds one simple statement (the grammar is in the ADR). Its `method` is
 the called method (`select`, `statement`, ...), its `operation` is what the SQL does to that table, and `table_via`

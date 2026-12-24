@@ -8,8 +8,8 @@ facade, an injected connection, the query builder and raw SQL. It is the contrac
 this folder. `file:line` references are checked by `tests/Unit/Fixtures/QueriesFixtureTest.php`: if you edit
 the fixture, update the lines here in the same change.
 
-**Partly produced.** A scan has every edge and unresolved query below (`tests/Unit/Extractors/QueriesFixtureTest.php`).
-The doctor and impact results are expected and not produced yet; they come in a later pull request.
+**Produced.** A scan has every edge and unresolved query below, and the doctor results
+(`tests/Unit/Extractors/QueriesFixtureTest.php`); the impact results are asserted in `tests/ImpactCommandTest.php`.
 
 Scope: the `table` nodes, every `reads` and `writes` edge from an actor to a table, the unresolved queries,
 and the `calls` edges that reach them. Routes, pages, elements and model edges are left to the extractors
@@ -151,4 +151,7 @@ These follow from the edges above; the pull request that changes each command as
   used, only not through a model.
 - `mapit:impact order_notes` reaches at least the "Save note" button on `orders.show`
   (`resources/views/orders/show.blade.php:6`), `POST /orders/{order}/notes` (`routes/web.php:8`), `job:App\Jobs\PruneOrderNotesJob` and
-  `listener:App\Listeners\RecordOrderNote`.
+  `listener:App\Listeners\RecordOrderNote`. The report keeps one shortest chain per node (ADR 0033): the job is a step of the
+  "Delete notes" chain; the listener is walked but not printed, because "Save note" also reaches the table directly,
+  through the controller. Each step into a table has its `operation` and `role`; a method that reads and writes the
+  table is shown writing it.
