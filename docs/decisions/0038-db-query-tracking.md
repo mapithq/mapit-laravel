@@ -46,7 +46,7 @@ Choices made for raw SQL, where "Raw SQL" below is thin (coordinator's and build
 - In `INSERT ... SELECT` the first table of the `select` has `role: subquery`, as the query builder's subqueries do,
   and the rest of it `join`.
 - Only a string literal (nowdoc and a heredoc without variables included) is read, not a variable or a constant.
-- Also unresolved: `left outer join`, `full`, `natural` and `straight_join`, index hints, two tables under one name,
+- Also unresolved: `natural`, `lateral` and `straight_join`, index hints, two tables under one name,
   `delete a.*`, an unquoted keyword as a table name (`low_priority` and `quick` included), and SQL whose strings or comments end in different places on
   different databases (`\'`, `--` with no space, `/*!`, nested comments, `$$`).
 
@@ -111,7 +111,8 @@ a literal default), `config` (`config()` or `env()`) or `expression` (concatenat
 Every table of a statement is read with what happens to it (asked by the owner on 2026-12-24: "try to tell the
 operation apart, and also identify the tables that the select, join, delete, insert and update operations happen
 on"). One edge per table that is written and one per table that is read; a table can have both. `tables` below is
-`t [[AS] alias] (, t2 | [LEFT|RIGHT|INNER|CROSS] JOIN t3 [ON ... | USING (...)])*`.
+`t [[AS] alias] (, t2 | [INNER|CROSS|LEFT [OUTER]|RIGHT [OUTER]|FULL [OUTER]] JOIN t3 [ON ... | USING (...)])*`.
+`NATURAL` and `LATERAL` joins and `APPLY` are not read.
 
 | Statement | Written | Read (`reads`, `select`) |
 |---|---|---|

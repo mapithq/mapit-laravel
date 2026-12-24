@@ -50,6 +50,23 @@ it('reads a select with aliases, comma lists and joins', function (string $sql, 
     ["\r\n  select *\r\n  from orders\r\n  where id = 1\r\n", 'select orders:target'],
 ]);
 
+it('reads outer joins, and never takes their words for an alias', function (string $sql, string $expected) {
+    expect(rawSql($sql))->toBe($expected);
+})->with([
+    ...array_merge(...array_map(static fn (string $join): array => [
+        ["select * from orders {$join} notes on 1 = 1", 'select orders:target notes:join'],
+        ["select * from orders o {$join} notes as n on n.o = o.id", 'select orders:target notes:join'],
+        ["select * from a join b on 1 = 1 {$join} c using (id)", 'select a:target b:join c:join'],
+    ], ['left join', 'left outer join', 'right join', 'RIGHT OUTER JOIN', 'full join', 'full outer join'])),
+    ['insert into archive select * from orders o left outer join notes n on n.o = o.id', 'insert archive:target orders:subquery:select notes:join:select'],
+    ['update orders left outer join notes on notes.o = orders.id set orders.n = 1', 'update orders:target notes:join:select'],
+    ['update orders o full outer join notes n on n.o = o.id set n.seen = 1', 'update notes:target orders:join:select'],
+    ['update orders set n = 1 from notes right outer join lines using (id)', 'update orders:target notes:join:select lines:join:select'],
+    ['delete o from orders o left outer join notes n on n.o = o.id where n.id is null', 'delete orders:target notes:join:select'],
+    ['delete orders from orders right outer join notes on 1 = 1', 'delete orders:target notes:join:select'],
+    ['delete from orders using notes full join lines using (id)', 'delete orders:target notes:join:select lines:join:select'],
+]);
+
 it('reads inserts, replaces, updates and deletes', function (string $sql, string $expected) {
     expect(rawSql($sql))->toBe($expected);
 })->with([
@@ -98,6 +115,7 @@ it('splits a statement into the tables it writes and the tables it reads', funct
     // PostgreSQL.
     ['update orders set n = x.n from notes x where x.o = orders.id', 'update orders:target notes:join:select'],
     ['update orders as o set n = 1, m = extract(year from x.d) from notes as x, lines l', 'update orders:target notes:join:select lines:join:select'],
+    ['update orders set n = 1 from notes n join lines l on l.n = n.id where n.o = orders.id', 'update orders:target notes:join:select lines:join:select'],
     ['update orders set n = a is distinct from b from notes', 'update orders:target notes:join:select'],
     // Delete.
     ['delete from orders o where o.id = 1', 'delete orders:target'],
@@ -138,6 +156,9 @@ it('gives no partial answer for a statement it cannot read in full', function (s
     'sql server update from itself' => 'update orders set n = 1 from orders join notes on 1 = 1',
     'qualified column with from' => 'update orders set orders.n = 1 from notes',
     'join before from' => 'update orders o join notes n on 1 = 1 set n = 1 from lines',
+    'join inside an assignment' => 'update orders set n = 1 join notes on 1 = 1',
+    'join after the where of an update' => 'update orders set n = 1 where 1 = 1 join notes on 1 = 1',
+    'join after the where of an update from' => 'update orders set n = 1 from notes where 1 = 1 join lines on 1 = 1',
     'two froms' => 'update orders set n = 1 from notes from lines',
     'modifier before the table' => 'update low_priority orders set n = 1',
     'delete modifier' => 'delete quick from orders',
@@ -249,10 +270,16 @@ it('reads nothing from SQL outside the grammar', function (string $sql) {
     'temp table alone' => 'select * from #tmp',
     'hash operator' => 'select a #> b from orders',
     'dashes without a space' => 'select * from orders where a = 1--1',
-    'left outer join' => 'select * from orders left outer join order_notes on 1 = 1',
-    'full join' => 'select * from orders full join order_notes on 1 = 1',
-    'full join after a condition' => 'select * from orders join a on 1 = 1 full join b on 1 = 1',
     'natural join' => 'select * from orders natural join order_notes',
+    'natural left join' => 'select * from orders natural left join order_notes',
+    'natural join after a condition' => 'select * from orders join a on 1 = 1 natural full outer join b',
+    'lateral join' => 'select * from orders left join lateral order_notes on true',
+    'outer join with no side' => 'select * from orders outer join order_notes on 1 = 1',
+    'inner outer join' => 'select * from orders inner outer join order_notes on 1 = 1',
+    'cross outer join' => 'select * from orders cross outer join order_notes',
+    'outer apply' => 'select * from orders o outer apply f(o.id)',
+    'bare full' => 'select * from orders full order_notes on 1 = 1',
+    'bare outer in a condition' => 'select * from orders join a on 1 = 1 outer join b on 1 = 1',
     'straight join' => 'select * from orders straight_join order_notes on 1 = 1',
     'cross apply' => 'select * from orders cross apply f(orders.id)',
     'index hint' => 'select * from orders force index (x)',

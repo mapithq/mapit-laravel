@@ -34,8 +34,10 @@ final class RawSql
     /** What may follow the tables of a `DELETE`, or the assignments of an `UPDATE`. */
     private const AFTER_WRITE = ['where', 'order', 'limit', 'returning'];
 
-    /** The join words the grammar has, before `join`. */
-    private const JOINS = ['left', 'right', 'inner', 'cross'];
+    /** The words that may stand before `join`; the outer ones may take `outer` after them. */
+    private const INNER_JOINS = ['inner', 'cross'];
+
+    private const OUTER_JOINS = ['left', 'right', 'full'];
 
     /** @param  list<array{0: string, 1: string}>  $tokens  `[type, text]`: word, name (quoted), value or punct */
     private function __construct(private readonly array $tokens) {}
@@ -149,16 +151,11 @@ final class RawSql
                 && ($at = $this->condition($at + 1, $ends, $fed)) === null) {
                 return null;
             }
-            $word = $this->word($at);
-            if ($this->is($at, ',')) {
-                $at++;
-            } elseif ($word === 'join') {
-                $at++;
-            } elseif (in_array($word, self::JOINS, true) && $this->word($at + 1) === 'join') {
-                $at += 2;
-            } else {
+            $length = $this->is($at, ',') ? 1 : $this->join($at);
+            if ($length === 0) {
                 break;
             }
+            $at += $length;
         }
         // Two tables under one name: nothing says which of them a qualifier means.
         $names = array_map(strtolower(...), array_column($refs, 'as'));
@@ -202,19 +199,32 @@ final class RawSql
                 continue;
             }
             $word = $this->word($at);
-            $next = $this->word($at + 1);
             // `left(a, 3)` in a condition is a function, not a join.
-            if ($this->is($at, ',') || $word === 'join' || in_array($word, $ends, true) || ($fed && $this->upserts($at))
-                || (in_array($word, self::JOINS, true) && $next === 'join')) {
+            if ($this->is($at, ',') || $this->join($at) > 0 || in_array($word, $ends, true) || ($fed && $this->upserts($at))) {
                 return $at;
             }
             if (in_array($word, ['natural', 'straight_join', 'full', 'outer', 'apply'], true)
-                || (in_array($word, self::JOINS, true) && in_array($next, ['outer', 'apply'], true))) {
+                || (in_array($word, [...self::INNER_JOINS, ...self::OUTER_JOINS], true)
+                    && in_array($this->word($at + 1), ['outer', 'apply'], true))) {
                 return null;
             }
         }
 
         return $at;
+    }
+
+    /** How many words the join at `$at` takes: `join`, `inner join`, `left outer join`. 0: none is there. */
+    private function join(int $at): int
+    {
+        $word = $this->word($at);
+        if ($word === 'join') {
+            return 1;
+        }
+        if (in_array($word, self::OUTER_JOINS, true) && $this->word($at + 1) === 'outer') {
+            return $this->word($at + 2) === 'join' ? 3 : 0;
+        }
+
+        return in_array($word, [...self::INNER_JOINS, ...self::OUTER_JOINS], true) && $this->word($at + 1) === 'join' ? 2 : 0;
     }
 
     /** `on duplicate key update`, `on conflict`; `on conflict.id = ...` is a join condition on a table. */
@@ -288,7 +298,7 @@ final class RawSql
         }
         [$refs, $set] = $list;
         $assigned = $this->assignments($set + 1);
-        if ($assigned === null || $this->topLevel('join', $set) !== []) {
+        if ($assigned === null) {
             return null;
         }
         [$qualifiers, $at] = $assigned;
@@ -303,7 +313,7 @@ final class RawSql
             [$others, $at] = $list;
         }
         if ((isset($this->tokens[$at]) && ! in_array($this->word($at), self::AFTER_WRITE, true))
-            || $this->topLevel('from', $at) !== []) {
+            || $this->topLevel('from', $at) !== [] || $this->topLevel('join', $at) !== []) {
             return null;
         }
 
@@ -342,6 +352,10 @@ final class RawSql
             $qualifiers[] = $qualifier;
             for ($at += 2, $depth = 0; isset($this->tokens[$at]); $at++) {
                 $depth += $this->is($at, '(') ? 1 : ($this->is($at, ')') ? -1 : 0);
+                // No value holds a join: this is not the statement it looks like.
+                if ($depth === 0 && $this->word($at) === 'join') {
+                    return null;
+                }
                 if ($depth === 0 && ($this->is($at, ',') || in_array($this->word($at), self::AFTER_WRITE, true)
                     || ($this->word($at) === 'from' && ! $this->distinctFrom($at)))) {
                     break;
