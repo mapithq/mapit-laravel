@@ -23,9 +23,6 @@ final class RuntimeRouteReader
     /** @var array{mode: string, untraced: int}|null */
     private ?array $originsReport = null;
 
-    /** @var list<array{file: string, line: int, routes: int}> */
-    private array $sitesReport = [];
-
     public function __construct(
         private readonly Router $router,
         private readonly string $basePath,
@@ -42,12 +39,6 @@ final class RuntimeRouteReader
     public function originsReport(): ?array
     {
         return $this->originsReport;
-    }
-
-    /** @return list<array{file: string, line: int, routes: int}> `metadata.route_sites` of the last `read()` */
-    public function sitesReport(): array
-    {
-        return $this->sitesReport;
     }
 
     /** @return array{files: int, routes: int} what the last `read()` added from route files the router did not register */
@@ -94,7 +85,6 @@ final class RuntimeRouteReader
             : null;
 
         $definitions = $this->fallback->add($static, $this->hosts?->merge($definitions) ?? $definitions);
-        $this->sitesReport = RouteOrigins::sites($definitions);
 
         return $definitions;
     }
