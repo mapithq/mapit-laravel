@@ -578,6 +578,11 @@ final class MethodAnalyzer
     {
         [$connection, $calls] = $this->onConnection($connection, $calls);
         $start = strtolower((string) ($calls[0]['name'] ?? ''));
+        if (($operation = DbQueries::rawOperation($start)) !== null) {
+            $this->rawQuery($connection, $calls[0], $operation);
+
+            return;
+        }
         if ($start !== 'table' && $start !== 'query') {
             return;
         }
@@ -592,6 +597,46 @@ final class MethodAnalyzer
         // Walking a query given to `table()` moved on to that expression.
         $this->current = $expr;
         $this->builderChain($query, array_slice($calls, 1));
+    }
+
+    /**
+     * `DB::select('...')` and the rest of that family. Only a plain literal is read, and its
+     * operations are what the SQL says; `$operation`, from the method name, is for the rest.
+     *
+     * @param  array{name: string, args: list<Node\Arg>, line: int, function: bool}  $call
+     */
+    private function rawQuery(string|array|null $connection, array $call, string $operation): void
+    {
+        $sql = null;
+        foreach ($call['args'] as $i => $arg) {
+            if ($arg->name === null ? $i === 0 : $arg->name->toString() === 'query') {
+                $sql = $arg;
+            }
+        }
+        if ($sql === null) {
+            return;
+        }
+        $text = $sql->unpack ? null : $this->literal($sql->value);
+        $read = $text === null ? null : RawSql::read($text);
+        // DDL and the like: no table is read or written.
+        if ($read !== null && $read['operation'] === null) {
+            return;
+        }
+        $operation = $read['operation'] ?? $operation;
+        $edge = $operation === 'select' ? EdgeType::Reads : EdgeType::Writes;
+        if (is_array($connection) || $read === null) {
+            $this->unread($edge, is_array($connection) ? $connection['unread'] : 'raw-sql', $operation, $this->file, $call['line'], Confidence::Certain);
+
+            return;
+        }
+        // A statement can write one table and read others: each has its own operation.
+        foreach ($read['tables'] as $table) {
+            $name = $connection === null ? $table['table'] : "{$connection}.{$table['table']}";
+            $this->queried(
+                $table['operation'] === 'select' ? EdgeType::Reads : EdgeType::Writes, $name, 'literal', $call['name'],
+                $table['operation'], $table['role'], $this->file, $call['line'], Confidence::Certain, 'raw-sql',
+            );
+        }
     }
 
     /** @return array<string, mixed> a builder nothing has been added to */
@@ -823,10 +868,10 @@ final class MethodAnalyzer
         }
     }
 
-    private function queried(EdgeType $edge, string $table, string $via, string $method, string $operation, string $role, string $file, int $line, Confidence $confidence): void
+    private function queried(EdgeType $edge, string $table, string $tableVia, string $method, string $operation, string $role, string $file, int $line, Confidence $confidence, string $via = 'query-builder'): void
     {
         $this->findings[] = new Finding($edge, "table:{$table}", $table, $file, $line, [
-            'method' => $method, 'operation' => $operation, 'via' => 'query-builder', 'table_via' => $via, 'role' => $role,
+            'method' => $method, 'operation' => $operation, 'via' => $via, 'table_via' => $tableVia, 'role' => $role,
         ], $confidence);
     }
 

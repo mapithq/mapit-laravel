@@ -24,6 +24,13 @@ final class DbQueries
         'Illuminate\Database\ConnectionResolverInterface',
     ];
 
+    /** The connection methods that take SQL, with the operation their name says; `unknown` says none. */
+    private const RAW = [
+        'select' => 'select', 'selectone' => 'select', 'scalar' => 'select', 'cursor' => 'select',
+        'insert' => 'insert', 'update' => 'update', 'delete' => 'delete',
+        'statement' => 'unknown', 'unprepared' => 'unknown', 'affectingstatement' => 'unknown',
+    ];
+
     private const UPDATES = ['update', 'updatefrom'];
 
     private const UPSERTS = ['upsert', 'updateorinsert'];
@@ -60,6 +67,12 @@ final class DbQueries
         }
 
         return in_array($method, self::READS, true) ? [EdgeType::Reads, 'select'] : null;
+    }
+
+    /** The operation of a method that runs hand-written SQL, used when the SQL cannot be read. */
+    public static function rawOperation(string $method): ?string
+    {
+        return self::RAW[strtolower($method)] ?? null;
     }
 
     public static function stops(string $method): bool
