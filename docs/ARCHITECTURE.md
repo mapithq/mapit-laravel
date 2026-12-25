@@ -314,9 +314,13 @@ table of that `EXPECTED.md` is merged into `includes` for scoring.
 "View as" (ADR 0017) dims what a role cannot reach, from certain rules and edges only.
 
 See [ADR 0013](decisions/0013-html-viewer.md). There is no build step: at scan
-time `HtmlWriter` inlines the style, Cytoscape, the script and the graph JSON
+time `HtmlWriter` inlines the style, Cytoscape, the layout, the script and the graph JSON
 into `template.html` and writes `index.html` next to `graph.json`
 (`Output\AtomicFile`). `--open` hands it to `Support\BrowserOpener`.
+
+A neighborhood with fewer than 20 drawn nodes is laid out in columns that follow the chain (`layout.js`, run as
+`layeredPositions`), a larger one by force; the `Layers` button switches by hand
+([ADR 0043](decisions/0043-layered-neighborhood.md)). Trace and impact use `breadthfirst`.
 
 A `reads` / `writes` edge from a query (ADR 0038) carries its operation in its label (`writes · upsert`, plus `join`
 or `subquery`) and is drawn in the table colour: solid for the query builder, dotted for raw SQL, and dashed like any
