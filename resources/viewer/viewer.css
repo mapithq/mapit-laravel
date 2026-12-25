@@ -32,6 +32,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220p
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 .toolbar label { display: flex; gap: 6px; align-items: center; }
 .toolbar button { white-space: nowrap; }
+.toolbar button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
 #graph-note, .muted { color: var(--muted); }
 #graph { flex: 1; min-height: 0; text-align: left; }
 #hub { flex: 1; min-height: 0; overflow: auto; padding: 6px 10px; }

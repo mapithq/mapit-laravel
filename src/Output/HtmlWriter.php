@@ -29,7 +29,7 @@ final class HtmlWriter
         return strtr($this->asset('template.html'), [
             '/*@@STYLE@@*/' => $this->asset('viewer.css'),
             '/*@@CYTOSCAPE@@*/' => $this->asset('vendor/cytoscape.min.js'),
-            '/*@@APP@@*/' => $this->asset('viewer.js'),
+            '/*@@APP@@*/' => $this->asset('layout.js').$this->asset('viewer.js'),
             '/*@@GRAPH@@*/' => $this->scriptSafe($graphJson),
             '/*@@CONTEXT@@*/' => $this->scriptSafe($context),
         ]);
