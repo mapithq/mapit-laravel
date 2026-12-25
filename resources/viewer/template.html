@@ -34,6 +34,7 @@
     <div id="problems" role="tabpanel" aria-labelledby="tab-problems" hidden></div>
     <div class="toolbar">
       <label>Depth <input id="depth" type="range" min="1" max="4" value="2"> <output id="depth-value">2</output></label>
+      <button id="layers" type="button" aria-pressed="false" disabled title="Lay the neighborhood out in layers that follow the chain. On by itself for fewer than 20 nodes.">Layers</button>
       <button id="trace" type="button" disabled>Trace</button>
       <button id="impact" type="button" disabled title="List the pages, buttons and routes that would be affected by changing the selected node.">What depends on this?</button>
       <span id="graph-note"></span>

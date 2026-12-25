@@ -3,26 +3,32 @@
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
-/**
- * Runs the viewer's layout in Node: it is plain JavaScript with no page around it.
- *
- * @param  array<string, string>  $nodes  id => type
- * @param  list<array{string, string, string}>  $edges  from, type, to
- * @return array<string, array{x: int|float, y: int|float}>
- */
-function layeredLayout(array $nodes, array $edges, string $focus): array
+/** Calls a function of the viewer's layout in Node: it is plain JavaScript with no page around it. */
+function viewerLayout(string $function, mixed ...$arguments): mixed
 {
-    $script = file_get_contents(__DIR__.'/../../../resources/viewer/layout.js')
-        .'process.stdout.write(JSON.stringify(layeredPositions(...JSON.parse(require("fs").readFileSync(0, "utf8")))));';
-    $process = new Process([(new ExecutableFinder)->find('node'), '-e', $script]);
-    $process->setInput(json_encode([
-        array_map(static fn (string $id, string $type): array => ['id' => $id, 'type' => $type, 'lines' => 1], array_keys($nodes), $nodes),
-        array_map(static fn (array $e): array => ['from' => $e[0], 'type' => $e[1], 'to' => $e[2]], $edges),
-        $focus,
-    ]));
+    $process = new Process([(new ExecutableFinder)->find('node')]);
+    // The script goes in on stdin, so that no shell or command line limit touches it on any system.
+    $process->setInput(file_get_contents(__DIR__.'/../../../resources/viewer/layout.js')
+        ."\nprocess.stdout.write(JSON.stringify({$function}(...".json_encode($arguments, JSON_THROW_ON_ERROR).')));');
     $process->mustRun();
 
     return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+}
+
+/**
+ * @param  array<string, string>  $nodes  id => type
+ * @param  list<array{string, string, string}>  $edges  from, type, to
+ * @param  array<string, array{width?: int, height?: int}>  $sizes  drawn size of a node with its label, by id
+ * @return array<string, array{x: int|float, y: int|float}>
+ */
+function layeredLayout(array $nodes, array $edges, string $focus, array $sizes = []): array
+{
+    return viewerLayout(
+        'layeredPositions',
+        array_map(static fn (string $id, string $type): array => ['id' => $id, 'type' => $type] + ($sizes[$id] ?? []) + ['width' => 80, 'height' => 40], array_keys($nodes), $nodes),
+        array_map(static fn (array $e): array => ['from' => $e[0], 'type' => $e[1], 'to' => $e[2]], $edges),
+        $focus,
+    );
 }
 
 /** True when no two nodes share a place. */
@@ -103,3 +109,34 @@ it('wraps a layer with many nodes into columns beside each other', function () {
 
     expect(max($perColumn))->toBeLessThanOrEqual(12)->and($perColumn)->toHaveCount(4)->and(placedApart($at))->toBeTrue();
 })->skip($withoutNode, 'Node is not installed');
+
+it('keeps the rows apart when labels wrap over many lines', function (?float $aspect) {
+    $nodes = ['action' => 'controller_action', 'a' => 'route', 'b' => 'route', 'c' => 'route'];
+    $edges = [['a', 'handled_by', 'action'], ['b', 'handled_by', 'action'], ['c', 'handled_by', 'action']];
+    $at = layeredLayout($nodes, $edges, 'action', array_fill_keys(['a', 'b', 'c'], ['width' => 180, 'height' => 190]));
+
+    $rows = [$at['a']['y'], $at['b']['y'], $at['c']['y']];
+    sort($rows);
+
+    expect($rows[1] - $rows[0])->toBeGreaterThanOrEqual(190)->and($rows[2] - $rows[1])->toBeGreaterThanOrEqual(190);
+})->with([null, 1.2])->skip($withoutNode, 'Node is not installed');
+
+it('keeps the columns apart when labels are wide', function () {
+    $at = layeredLayout(
+        ['route' => 'route', 'action' => 'controller_action'],
+        [['route', 'handled_by', 'action']],
+        'action',
+        array_fill_keys(['route', 'action'], ['width' => 320]),
+    );
+
+    expect($at['action']['x'] - $at['route']['x'])->toBeGreaterThanOrEqual(320);
+})->skip($withoutNode, 'Node is not installed');
+
+it('uses the layers under 20 drawn nodes until a layout is chosen by hand', function (int $nodes, ?bool $chosen, bool $layers) {
+    expect(viewerLayout('useLayers', $nodes, $chosen))->toBe($layers);
+})->with([
+    [19, null, true],
+    [20, null, false],
+    [19, false, false],
+    [20, true, true],
+])->skip($withoutNode, 'Node is not installed');

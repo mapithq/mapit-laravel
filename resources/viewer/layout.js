@@ -1,10 +1,21 @@
-/* Where the nodes of the neighborhood view go: columns that follow the chain, left to right.
-   Plain data in and out, so it can be run without a page. */
+/* The layout of the neighborhood view (ADR 0043). Plain data in and out, so it can be run without a page. */
+
+/* Fewer drawn nodes than this are laid out in layers, this many or more by force: in layers, a large
+   neighborhood is small to read and crosses many more lines. */
+const LAYERS_BELOW = 20;
+
+/* `chosen` is what the reader set with the button, null until they do. */
+function useLayers(count, chosen) {
+  return chosen === null ? count < LAYERS_BELOW : chosen;
+}
+
+/* Where the nodes go: columns that follow the chain, left to right. `width` and `height` of a node are
+   what it takes drawn, its label included, which hangs under the circle. */
 function layeredPositions(nodes, edges, focus, aspect) {
   /* The column a type starts in: page, element, route, action, what it calls, model, table. */
   const RANK = { page: 0, panel: 0, ui_element: 1, resource: 1, route: 2, scheduler: 2, command: 2, controller_action: 3, middleware: 3,
     service: 4, form_request: 4, policy: 4, event: 4, listener: 4, job: 4, notification: 4, mailable: 4, external_api: 5, model: 5, table: 6 };
-  const COLUMN = 180, WRAPPED = 170, MAX_ROWS = 12, LINE = 13, ROW = 48, SLOT = 26;
+  const COLUMN = 180, WRAPPED = 170, MAX_ROWS = 12, ROW = 61, SLOT = 26, GAP = 20, BETWEEN = 16, CIRCLE = 11;
   const byId = new Map(nodes.map(n => [n.id, n]));
   const rank = id => Object.hasOwn(RANK, byId.get(id).type) ? RANK[byId.get(id).type] : 4;
 
@@ -92,30 +103,35 @@ function layeredPositions(nodes, edges, focus, aspect) {
     }
   }
 
-  /* A layer too tall for one column continues in the next one. */
+  /* A layer too tall for one column continues in the next one. A row is as tall as its label, and two
+     columns are far enough apart for their widest labels. */
   const positions = {};
-  let x = 0;
-  for (const list of columns) {
+  let x = 0, first = 0, last = 0, previous = null;
+  columns.forEach(list => {
     const parts = Math.ceil(list.length / MAX_ROWS), size = Math.ceil(list.length / parts);
     for (let part = 0; part < parts; part++) {
       const ids = list.slice(part * size, (part + 1) * size);
-      const heights = ids.map(id => byId.has(id) ? ROW + LINE * (byId.get(id).lines || 1) : SLOT);
+      const width = Math.max(0, ...ids.map(id => byId.has(id) ? byId.get(id).width || 0 : 0));
+      const heights = ids.map(id => byId.has(id) ? Math.max(ROW, (byId.get(id).height || 0) + GAP) : SLOT);
+      if (previous !== null) x += Math.max(part ? WRAPPED : COLUMN, (previous + width) / 2 + BETWEEN);
+      previous = width;
       let y = -heights.reduce((sum, h) => sum + h, 0) / 2;
       ids.forEach((id, i) => {
-        if (byId.has(id)) positions[id] = { x: x + part * WRAPPED, y: Math.round(y + heights[i] / 2) };
+        if (byId.has(id)) {
+          positions[id] = { x: Math.round(x), y: Math.round(y + GAP / 2 + CIRCLE) };
+          first = Math.min(first, y);
+          last = Math.max(last, y + heights[i]);
+        }
         y += heights[i];
       });
     }
-    x += (parts - 1) * WRAPPED + COLUMN;
-  }
+  });
   /* Columns are wide and rows are short: spread the rows towards the shape of the space they are drawn in,
      which takes nothing from the zoom. */
-  const all = Object.values(positions);
-  const tall = Math.max(...all.map(p => p.y)) - Math.min(...all.map(p => p.y));
-  if (aspect && tall) {
-    const stretch = Math.min(3, Math.max(1, (x - COLUMN + 180) / aspect / (tall + ROW)));
-    for (const p of all) p.y = Math.round(p.y * stretch);
+  if (aspect && last > first) {
+    const stretch = Math.min(3, Math.max(1, (x + COLUMN) / aspect / (last - first)));
+    for (const p of Object.values(positions)) p.y = Math.round(p.y * stretch);
   }
   return positions;
 }
-if (typeof module !== 'undefined') module.exports = layeredPositions;
+if (typeof module !== 'undefined') module.exports = { layeredPositions, useLayers };

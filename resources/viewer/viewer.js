@@ -87,7 +87,7 @@ const SHARED = 3;
 const sharedCount = id => includedBy.has(id) ? includedBy.get(id).size : 0;
 const isSharedPart = id => isPart(nodes.get(id)) && sharedCount(id) >= SHARED;
 
-const state = { hidden: new Set(), certainOnly: false, selected: null, depth: 2, trace: null, impact: null, drawAnyway: null, role: '', scripts: false };
+const state = { hidden: new Set(), certainOnly: false, selected: null, depth: 2, trace: null, impact: null, drawAnyway: null, role: '', scripts: false, layers: null };
 let dimmed = new Set();
 const dim = id => dimmed.has(id) ? 'dimmed ' : '';
 const usable = e => !state.certainOnly || e.confidence === 'certain';
@@ -410,13 +410,21 @@ function graphLines(edges) {
 
 /* The neighborhood in columns that follow the chain (layout.js). */
 function layered(view) {
+  // The drawn box, not the text: Cytoscape wraps a long label over lines the text does not have.
   const at = layeredPositions(
-    cy.nodes().map(n => ({ id: n.id(), type: nodes.get(n.id()).type, lines: n.data('label').split('\n').length })),
+    cy.nodes().map(n => { const box = n.boundingBox({ includeLabels: true }); return { id: n.id(), type: nodes.get(n.id()).type, width: box.w, height: box.h }; }),
     view.edges, state.selected, cy.width() / cy.height());
   return { name: 'preset', positions: node => at[node.id()], padding: 30, animate: false };
 }
 
+/* The button shows the layout in use. It is off where there is nothing to switch. */
+function showLayersButton(on) {
+  $('layers').disabled = on === null;
+  $('layers').setAttribute('aria-pressed', String(!!on));
+}
+
 function renderGraph() {
+  showLayersButton(null);
   cy.elements().remove();
   $('graph-note').textContent = '';
   const around = state.selected && !state.trace && !state.impact && state.drawAnyway !== state.selected ? neighborsOf(state.selected, state.selected) : null;
@@ -446,9 +454,12 @@ function renderGraph() {
   cy.style(graphStyle());
   cy.resize();
   const root = state.impact ? state.impact.target : state.trace && state.trace[0].id;
+  const layers = !root && useLayers(cy.nodes().length, state.layers);
+  if (!root) showLayersButton(layers);
   cy.layout(root
     ? { name: 'breadthfirst', directed: !state.impact, direction: state.impact ? 'leftward' : 'rightward', roots: [root], spacingFactor: 0.9, nodeDimensionsIncludeLabels: true, padding: 30, animate: false }
-    : layered(view)).run();
+    : layers ? layered(view)
+    : { name: 'cose', animate: false, padding: 30, nodeDimensionsIncludeLabels: true, nodeRepulsion: 12000, idealEdgeLength: 90 }).run();
   if (cy.zoom() > 1.4) { cy.zoom(1.4); cy.center(); }
 }
 
@@ -813,6 +824,7 @@ $('depth').addEventListener('input', e => {
 });
 $('trace').addEventListener('click', () => { state.impact = null; state.trace = runTrace(state.selected); renderSteps(); renderGraph(); });
 $('impact').addEventListener('click', showImpact);
+$('layers').addEventListener('click', () => { state.layers = $('layers').getAttribute('aria-pressed') !== 'true'; renderGraph(); });
 
 const roles = [...new Set([...data.nodes, ...data.edges].flatMap(item => rulesOf(item).filter(r => r.mode === 'role').flatMap(r => r.roles)))].sort();
 if (roles.length) {
