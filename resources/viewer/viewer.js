@@ -408,6 +408,14 @@ function graphLines(edges) {
   });
 }
 
+/* The neighborhood in columns that follow the chain (layout.js). */
+function layered(view) {
+  const at = layeredPositions(
+    cy.nodes().map(n => ({ id: n.id(), type: nodes.get(n.id()).type, lines: n.data('label').split('\n').length })),
+    view.edges, state.selected, cy.width() / cy.height());
+  return { name: 'preset', positions: node => at[node.id()], padding: 30, animate: false };
+}
+
 function renderGraph() {
   cy.elements().remove();
   $('graph-note').textContent = '';
@@ -440,7 +448,7 @@ function renderGraph() {
   const root = state.impact ? state.impact.target : state.trace && state.trace[0].id;
   cy.layout(root
     ? { name: 'breadthfirst', directed: !state.impact, direction: state.impact ? 'leftward' : 'rightward', roots: [root], spacingFactor: 0.9, nodeDimensionsIncludeLabels: true, padding: 30, animate: false }
-    : { name: 'cose', animate: false, padding: 30, nodeDimensionsIncludeLabels: true, nodeRepulsion: 12000, idealEdgeLength: 90 }).run();
+    : layered(view)).run();
   if (cy.zoom() > 1.4) { cy.zoom(1.4); cy.center(); }
 }
 
