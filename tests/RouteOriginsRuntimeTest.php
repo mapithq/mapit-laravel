@@ -184,7 +184,8 @@ it('shows the origins of a runtime scan in the viewer', function () {
         ->and(viewerText($graph, 'route:GET:/orders')['detail'])->toContain('registers routes with the route macro shopResource.', 'The macro is defined at app/Providers/AppServiceProvider.php:13')
         ->and(viewerText($graph, 'route:GET:/shopkit/status')['detail'])->toContain('Registered in a package: acme/shopkit')
         ->and(viewerText($graph, 'table:menu_items')['detail'])->toContain('routes/menu.php:9 2 routes in this run')
-        ->and($tree)->toContain('Dynamic routes by registration site (4)');
+        ->and($tree)->toContain('Dynamic routes by registration site (4)')
+        ->and(viewerText($graph)['unresolved'])->toContain("route('admin.orders.export') has no route with this name. This app registers routes from the menu_items table (routes/menu.php:9) and has 3 other places that generate routes; the name may come from a row that is missing in this environment.");
 })->skip(fn (): bool => (new ExecutableFinder)->find('node') === null, 'Node is not installed');
 
 it('keeps a missing name high when the app was booted, and says to check the data', function () {

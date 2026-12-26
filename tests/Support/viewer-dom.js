@@ -16,7 +16,7 @@ class FakeElement {
   addEventListener(type, listener) { this.listeners[type] = listener; }
   append(...items) { this.childNodes.push(...items.map(i => i instanceof FakeElement ? i : String(i))); }
   replaceChildren(...items) { this.childNodes = []; this.append(...items); }
-  querySelector() { return new FakeElement('div'); }
+  querySelector(tag) { this.found = this.found || {}; return this.found[tag] || (this.found[tag] = new FakeElement(tag)); }
   querySelectorAll() { return []; }
   scrollIntoView() {}
   /* Every element below this one, with the tags it may hold as text left as text. */

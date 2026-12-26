@@ -946,6 +946,29 @@ document.title = 'Mapit · ' + (meta.app_name || '');
 $('stats').textContent = `${data.nodes.length} nodes · ${data.edges.length} edges` + (meta.scan_mode ? ` · ${meta.scan_mode} routes` : '');
 if (meta.fallback_reason) $('stats').title = meta.fallback_reason;
 /* ---------- unresolved ---------- */
+/* What follows "has no route with this name" when the app generates routes (ADR 0042), as mapit:doctor words it
+   (GeneratedNames). It never says that the name exists or that a place makes it. */
+function mayBeGenerated(target) {
+  const info = data.metadata;
+  if ((info.route_origins || {}).mode === 'cached') return ['Routes are cached (php artisan route:cache), so the cache may be older than the code.'];
+  /* Read from the code only, Mapit cannot check; a booted router already holds the generated routes. */
+  const booted = info.scan_mode !== 'static';
+  const site = routeSites.get(lineKey(target.site)) || target.site;
+  const classified = [...routeSites.values()].filter(s => s.kind);
+  const others = Math.max(classified.length - 1, 0), places = others === 1 ? 'place' : 'places';
+  const data_ = ['database', 'config', 'data_file'];
+  if (!['array', 'files', 'package', 'macro', 'attributes', 'folio', ...data_].includes(site.kind)) {
+    return ['Routes are generated at ', location_(site), others ? ` and at ${others} other ${places}` : '', booted ? '.' : ', which Mapit cannot check from the code.'];
+  }
+  const may = !booted ? 'the name may be one of them, and Mapit cannot check it from the code.'
+    : site.kind === 'database' ? 'the name may come from a row that is missing in this environment.'
+      : data_.includes(site.kind) ? 'the name may come from an entry that is missing in this environment.' : 'the name may be registered there.';
+  const fed = booted && !data_.includes(site.kind) && classified.find(s => data_.includes(s.kind));
+  return ['This app registers routes ', ...siteSource(site), ' (', location_(site), ')',
+    others ? ` and has ${others} other ${places} that ${others === 1 ? 'generates' : 'generate'} routes` : '', '; ', may,
+    ...(fed ? [' Some routes come from data (', location_(fed), '): check that it exists in this environment.'] : [])];
+}
+
 /* One plain sentence for each thing Mapit found in the code and could not connect. `target` says what was looked for. */
 function unresolvedText(u) {
   const t = u.target, code = value => el('code', {}, value);
@@ -962,7 +985,8 @@ function unresolvedText(u) {
   }
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];
-  return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.'];
+  const generated = t.reason === 'may_be_generated' && t.site && t.site.file ? [' ', ...mayBeGenerated(t)] : [];
+  return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.', ...generated];
 }
 
 function unresolvedSites(u) {

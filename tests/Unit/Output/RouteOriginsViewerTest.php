@@ -133,7 +133,69 @@ it('says for a static scan what feeds routes, with no count, no origin and no gr
         ->toContain("Around it in the code: Schema::hasTable('menu_items')")
         ->not->toContain('in this run')
         ->and($home)->not->toContain('Regist')
-        ->and($tree)->not->toContain('registration site');
+        ->and($tree)->not->toContain('registration site')
+        ->and(viewerText($graph)['unresolved'])->toContain("route('admin.orders.export') has no route with this name. This app registers routes from the menu_items table (routes/menu.php:9) and has 3 other places that generate routes; the name may be one of them, and Mapit cannot check it from the code.");
+})->skip($withoutNode, 'Node is not installed');
+
+/** A graph with one missing route name, and the sites of an app that generates routes. */
+function missingName(array $target, array $sites = [], array $metadata = []): array
+{
+    $entry = ['kind' => 'placeholder', 'id' => 'route:?:shop.export', 'target' => ['by' => 'name', 'value' => 'shop.export'] + $target, 'evidence' => []];
+
+    return ['nodes' => [], 'edges' => [], 'metadata' => $metadata + ['unresolved' => [$entry]] + ($sites === [] ? [] : ['route_sites' => $sites])];
+}
+
+const MISSING = "route('shop.export') has no route with this name.";
+
+it('words a name that may be generated as the doctor does, by scan mode and kind of site', function (array $site, string $mode, string $words) {
+    $sites = [['file' => 'routes/menu.php', 'line' => 9] + $site];
+    $target = ['reason' => 'may_be_generated', 'site' => ['file' => 'routes/menu.php', 'line' => 9, 'kind' => $site['kind']]];
+
+    expect(viewerText(missingName($target, $sites, ['scan_mode' => $mode]))['unresolved'])->toContain(MISSING.' '.$words);
+})->with([
+    'booted, table' => [['kind' => 'database', 'table' => 'menu_items'], 'runtime', 'This app registers routes from the menu_items table (routes/menu.php:9); the name may come from a row that is missing in this environment.'],
+    'booted, config' => [['kind' => 'config', 'key' => 'shop.reports'], 'runtime', 'This app registers routes from the config key shop.reports (routes/menu.php:9); the name may come from an entry that is missing in this environment.'],
+    'booted, macro' => [['kind' => 'macro', 'macro' => 'shopResource'], 'runtime', 'This app registers routes with the route macro shopResource (routes/menu.php:9); the name may be registered there.'],
+    'booted, unknown' => [['kind' => 'unknown'], 'runtime', 'Routes are generated at routes/menu.php:9.'],
+    'code only, table' => [['kind' => 'database', 'table' => 'menu_items'], 'static', 'This app registers routes from the menu_items table (routes/menu.php:9); the name may be one of them, and Mapit cannot check it from the code.'],
+    'code only, unknown' => [['kind' => 'unknown'], 'static', 'Routes are generated at routes/menu.php:9, which Mapit cannot check from the code.'],
+])->skip($withoutNode, 'Node is not installed');
+
+it('points at the data another site reads when the site named reads none', function () {
+    $sites = [['file' => 'routes/web.php', 'line' => 3, 'kind' => 'array'], ['file' => 'routes/web.php', 'line' => 8, 'kind' => 'config', 'key' => 'shop.reports']];
+    $target = ['reason' => 'may_be_generated', 'site' => ['file' => 'routes/web.php', 'line' => 3, 'kind' => 'array']];
+
+    expect(viewerText(missingName($target, $sites))['unresolved'])
+        ->toContain('(routes/web.php:3) and has 1 other place that generates routes; the name may be registered there. Some routes come from data (routes/web.php:8): check that it exists in this environment.');
+})->skip($withoutNode, 'Node is not installed');
+
+it('says the routes are cached instead of naming a site', function () {
+    $target = ['reason' => 'may_be_generated', 'site' => ['file' => 'routes/menu.php', 'line' => 9, 'kind' => 'database']];
+
+    expect(viewerText(missingName($target, [], ['route_origins' => ['mode' => 'cached', 'untraced' => 0]]))['unresolved'])
+        ->toContain(MISSING.' Routes are cached (php artisan route:cache), so the cache may be older than the code.')
+        ->not->toContain('registers routes');
+})->skip($withoutNode, 'Node is not installed');
+
+it('reads a missing name as before without the reason or without a site', function (array $target) {
+    $sites = [['file' => 'routes/menu.php', 'line' => 9, 'kind' => 'database', 'table' => 'menu_items']];
+
+    expect(viewerText(missingName($target, $sites))['unresolved'])->toBe(MISSING." \n");
+})->with([
+    'an older graph' => [[]],
+    'another reason' => [['reason' => 'no_route_anywhere', 'site' => ['file' => 'routes/menu.php', 'line' => 9]]],
+    'no site' => [['reason' => 'may_be_generated']],
+])->skip($withoutNode, 'Node is not installed');
+
+it('writes the values of a missing name as text, never as markup', function () {
+    $hostile = '<img src=x onerror=alert(1)>';
+    $target = ['reason' => 'may_be_generated', 'site' => ['file' => $hostile, 'line' => 1, 'kind' => 'config']];
+    $sites = [['file' => $hostile, 'line' => 1, 'kind' => 'config', 'key' => $hostile]];
+
+    ['unresolved' => $list, 'unresolvedTags' => $tags] = viewerText(missingName($target, $sites));
+
+    expect(substr_count($list, $hostile))->toBe(2)
+        ->and($tags)->not->toContain('img');
 })->skip($withoutNode, 'Node is not installed');
 
 it('writes values from the graph as text, never as markup', function () {

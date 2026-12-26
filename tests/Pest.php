@@ -45,7 +45,7 @@ function makeEdge(
  * Runs the viewer on a graph in Node, with a node selected, and returns what its panels say.
  *
  * @param  array<string, mixed>  $graph
- * @return array{detail: string, tree: string, detailTags: list<string>}
+ * @return array{detail: string, tree: string, unresolved: string, detailTags: list<string>, unresolvedTags: list<string>}
  */
 function viewerText(array $graph, string $selected = ''): array
 {
@@ -55,7 +55,7 @@ function viewerText(array $graph, string $selected = ''): array
     $process->setInput(file_get_contents(__DIR__.'/Support/viewer-dom.js')
         .'const page = viewerPage('.json_encode($graph, JSON_THROW_ON_ERROR).', '.json_encode($hash, JSON_THROW_ON_ERROR).");\n"
         .file_get_contents($viewer.'layout.js').file_get_contents($viewer.'viewer.js')
-        ."\nprocess.stdout.write(JSON.stringify({ detail: page('detail').textContent, tree: page('tree').textContent, detailTags: page('detail').tags() }));");
+        ."\nprocess.stdout.write(JSON.stringify({ detail: page('detail').textContent, tree: page('tree').textContent, detailTags: page('detail').tags(), unresolved: page('unresolved').querySelector('ul').textContent, unresolvedTags: page('unresolved').querySelector('ul').tags() }));");
     $process->mustRun();
 
     return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
