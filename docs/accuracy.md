@@ -244,3 +244,33 @@ and `via` of each `includes` edge, the confidence of each edge and the unresolve
 ## Wrong edges
 
 None.
+
+# Accuracy on the `queries` fixture
+
+The same scan, for an app that reaches its tables without going through a model (the `DB` facade, an
+injected connection, the query builder and raw SQL), compared with
+[EXPECTED.md](../tests/Fixtures/apps/queries/EXPECTED.md) (see
+[ADR 0038](decisions/0038-db-query-tracking.md)). Only the database layer is scored: the `table` nodes and
+the edges `reads`, `writes` and `calls`. The confidence, operation, role and evidence of each edge, the
+queries whose table cannot be read and the "must not be emitted" list are checked in
+`tests/EndToEnd/QueriesAccuracyTest.php`.
+
+## Edges
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `calls` | 11 | 11 | 11 | 0 | 0 | 0 | 100.0% | 100.0% |
+| `reads` | 17 | 17 | 17 | 0 | 0 | 1 | 100.0% | 100.0% |
+| `writes` | 9 | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 37 | 37 | 37 | 0 | 0 | 1 | 100.0% | 100.0% |
+
+## Nodes
+
+| Type | Expected | Emitted | Correct | Wrong | Missed | Inferred | Precision | Recall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `table` | 4 | 4 | 4 | 0 | 0 | 0 | 100.0% | 100.0% |
+| **Total** | 4 | 4 | 4 | 0 | 0 | 0 | 100.0% | 100.0% |
+
+## Wrong edges
+
+None.

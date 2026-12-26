@@ -117,6 +117,29 @@ function uiLegacyAccuracySection(): string
     );
 }
 
+/** The queries that bypass models: tables, the edges to them and the calls that reach them. */
+function queriesAccuracySection(): string
+{
+    $root = __DIR__.'/../Fixtures/apps/queries';
+    $report = AccuracyReport::compare(
+        ExpectedGraph::fromFile($root.'/EXPECTED.md'),
+        Scanner::staticOnly()->scan($root)->graph,
+    );
+
+    return $report->section(
+        'Accuracy on the `queries` fixture',
+        "The same scan, for an app that reaches its tables without going through a model (the `DB` facade, an\n"
+        ."injected connection, the query builder and raw SQL), compared with\n"
+        ."[EXPECTED.md](../tests/Fixtures/apps/queries/EXPECTED.md) (see\n"
+        ."[ADR 0038](decisions/0038-db-query-tracking.md)). Only the database layer is scored: the `table` nodes and\n"
+        ."the edges `reads`, `writes` and `calls`. The confidence, operation, role and evidence of each edge, the\n"
+        ."queries whose table cannot be read and the \"must not be emitted\" list are checked in\n"
+        .'`tests/EndToEnd/QueriesAccuracyTest.php`.',
+        ['reads', 'writes', 'calls'],
+        ['table'],
+    );
+}
+
 it('reads every expected edge and node from EXPECTED.md', function () {
     $report = shopAccuracy();
 
@@ -134,7 +157,7 @@ it('emits no edge or node the ground truth does not have', function () {
 });
 
 it('keeps docs/accuracy.md current', function () {
-    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy().inertiaLinksAccuracy().multiDomainAccuracySection().uiLegacyAccuracySection();
+    $markdown = shopAccuracy()->toMarkdown().inertiaVueAccuracy().inertiaReactAccuracy().inertiaSvelteAccuracy().inertiaLinksAccuracy().multiDomainAccuracySection().uiLegacyAccuracySection().queriesAccuracySection();
     fwrite(STDOUT, "\n".$markdown);
 
     if (getenv('MAPIT_UPDATE_ACCURACY')) {
