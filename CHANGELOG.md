@@ -5,6 +5,7 @@ All notable changes to `mapit` will be documented in this file.
 ## Unreleased
 
 ### Added
+- A route name with no route that an unregistered route file holds, or is strictly closer to (more shared leading segments) than any registered route, has `target.reason: group_not_registered` (ADR 0042), also with `--no-static-fallback`, and `mapit:doctor` and the viewer name the file, its condition and what to do. Severity change: such a name is `low`, from `high` for a link or form (which no longer makes `mapit:doctor` exit 1) and `medium` for another reference. A name a registered route is as close to, or that is `may_be_generated`, keeps its severity and adds the file to its message. `schema_version` stays 1.
 - The viewer shows where routes were registered (ADR 0042): a route's detail names the registering line, how many routes came from it, the package or framework, and what it registers from; a table lists the lines that register routes from it; the tree groups `dynamic` routes by registration site, and the unresolved list says when a missing route name may be generated.
 - The viewer lays a small neighborhood (under 20 nodes) out in columns that follow the chain, callers left and callees right, with a `Layers` button to switch; rows are spaced by the real height of wrapped labels (ADR 0043).
 - In those columns the order is searched for fewer crossing lines and fewer edge labels on top of each other (ADR 0043).

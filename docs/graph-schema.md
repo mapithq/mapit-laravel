@@ -127,7 +127,7 @@ Two cases are told apart when a wrapper link has no route (ADR 0037):
 
 | Case | Where | What |
 |---|---|---|
-| The name was computed, no route with that name was read | `metadata.unresolved[].target.reason` | `computed_no_route`, only when every reference to the name came from an app wrapper. Absent when a literal `route()` or another reference also uses the name. The placeholder node has no `reason`. |
+| The name was computed, no route with that name was read | `metadata.unresolved[].target.reason` | `computed_no_route`, only when every reference to the name came from an app wrapper. Absent when a literal `route()` or another reference also uses the name, or when `may_be_generated` or `group_not_registered` replaces it. The placeholder node has no `reason`. |
 | The name could not be linked | `meta.target_via` (`helper:<function>`) and `meta.target_reason` of the `ui_element`, which has a dynamic target and no edge | `non_literal_argument` (a variable or a built string), `no_argument`, `prefix_unreadable` (the function has the shape of a wrapper but something before the name is not a literal), `strip_leaves_space` (the name already has the prefix and the wrapper's strip step puts a space in it: the name is computable, but no route has a name with a space, so the link is dead in the app; the element also has `meta.target_name` (the name as built), `target_call`, `target_wrapper_at` (`file:line` of the wrapper) and, for a wrapper that checks `Route::has()`, `target_guarded: true`; `mapit:doctor` reports it as `broken_link`, `high` unguarded and `medium` guarded) |
 
 A function that is not a wrapper gives neither (the call is a dynamic target, as before).
@@ -420,7 +420,7 @@ route is known for the page).
 The keys of the route origins work, all optional and added, so `schema_version` stays 1. **Written today:**
 `registered_at`, `registered_via`, `registered_in_vendor`, `registered_package`, `registered_by`, `dynamic`,
 `generated_from`, `feeds_routes`, `metadata.route_origins`, `metadata.route_sites` and the `may_be_generated`
-reason.
+and `group_not_registered` reasons.
 
 | Where | Key | Notes |
 |---|---|---|
@@ -435,6 +435,8 @@ reason.
 | `metadata` | `route_origins` | `{mode, untraced}`; `mode`: `traced`, `cached` (routes are cached, nothing traced) or `static`; `untraced`: booted routes with no origin. Absent when nothing traced and nothing is cached |
 | `metadata` | `route_sites` | registration sites that generate routes, one object each, as below |
 | `metadata.unresolved[].target` | `reason`, `site` | `reason: may_be_generated` for a route name, written out, that no route has, when a `route_sites` entry has a `kind`; `site` is `{file, line, kind}` of the first such entry. It replaces `computed_no_route`. Not for a name built at run time, a name some route has (with another method, or several routes), or a script's name that route names end with |
+| `metadata.unresolved[].target` | `reason`, `route_file`, `condition`, `site`, `computed` | `reason: group_not_registered`: runtime scans only, a name as above without `may_be_generated`, where a route file the run registered nothing from is strictly closer to it than every route the booted router holds (not those the static fallback added). Closeness is the number of leading dot-separated segments of the missing name, its last one left out, that a route name shares; a file that holds the very name is closer than any registered route. With or without the static fallback. `route_file` is that file (the one holding the name, else the closest one). `condition` (as written) and `site` `{file, line, kind}` of the `if` are present together, and only when one condition guards the file. `computed: true` when an app wrapper built the name; this reason replaces `computed_no_route` |
+| `metadata.unresolved[].target` | `unregistered` | `{route_file, computed, condition, site}`, each as above: an unregistered route file shares at least one segment with the name but does not decide the reason, because the name is `may_be_generated` (the entry's own `site` stays the generating one) or because a registered route is as close or closer (no new `reason`; `computed_no_route` stays). The severity does not change |
 
 A `route_sites` entry has `file`, `line` (the registering call: `Route::...`, a macro call or a `require`) and:
 

@@ -6,6 +6,7 @@ use Mapit\Doctor\GeneratedNames;
 use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Problem;
 use Mapit\Doctor\Severity;
+use Mapit\Doctor\UnregisteredNames;
 use Mapit\Graph\EdgeType;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
@@ -56,19 +57,30 @@ final class BrokenLinks implements Check
             return [self::CODE, Severity::High, "{$link}, which the cached routes do not have: the page fails to render. ".GeneratedNames::CACHED, GeneratedNames::CACHED_FIX.' If the name is still missing: '.$did];
         }
 
-        if ($index->reasonFor($placeholder) !== 'may_be_generated') {
-            return [self::CODE, Severity::High, "{$link}, which does not exist: the page fails to render.", $did];
+        $target = $index->targetFor($placeholder) ?? [];
+        $close = str_starts_with($did, 'Did you mean') ? ' '.strstr($did, '?', true).'?' : '';
+        if (($target['reason'] ?? null) === 'group_not_registered') {
+            $hint = UnregisteredNames::describe($target);
+
+            // Laravel throws here, but the route may well exist where the app runs: low, and still a broken link.
+            return [self::CODE, Severity::Low, "{$link}, which has no route in this run. {$hint['message']}", $hint['fix'].$close];
+        }
+
+        // An unregistered file is said after the generating site, or after a name a registered route is as close to.
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
+        if (($target['reason'] ?? null) !== 'may_be_generated') {
+            return [self::CODE, Severity::High, "{$link}, which does not exist: the page fails to render.{$unregistered}", $did];
         }
 
         $booted = $index->scanMode !== 'static';
         $hint = GeneratedNames::describe($index->routeSites, $booted, $name);
-        $close = str_starts_with($did, 'Did you mean') ? ' '.strstr($did, '?', true).'?' : '';
 
         // A booted app holds the generated routes, so the link is as broken as without a site: same code and severity.
         return [
             $booted ? self::CODE : UnresolvedReferences::CODE,
             $booted ? Severity::High : Severity::Medium,
-            $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'],
+            $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'].$unregistered,
             $hint['fix'].$close,
         ];
     }

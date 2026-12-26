@@ -2,6 +2,8 @@
 
 namespace Mapit\Routes;
 
+use Mapit\Support\ConditionKind;
+
 /**
  * The hybrid fallback of a runtime scan (ADR 0042): a route file the static reader sees loaded, none of whose routes
  * the booted router holds, is read from the code and its routes are added, marked. The usual cause is a condition
@@ -20,6 +22,9 @@ final class StaticFallback
     /** @var array{files: int, routes: int} what the last `add()` added */
     private array $report = ['files' => 0, 'routes' => 0];
 
+    /** @var list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}> */
+    private array $unregistered = [];
+
     public static function off(): self
     {
         $self = new self;
@@ -35,6 +40,17 @@ final class StaticFallback
     }
 
     /**
+     * The route files the last `add()` found nothing registered from, with the names read from them and the condition
+     * that guards the file (both null when there is none to say). Listed also when the fallback is off.
+     *
+     * @return list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>
+     */
+    public function unregistered(): array
+    {
+        return $this->unregistered;
+    }
+
+    /**
      * @param  list<RouteDefinition>  $static  what the static reader read
      * @param  list<RouteDefinition>  $runtime  what the router holds, host runs merged
      * @return list<RouteDefinition> `$runtime`, then the routes of the files it did not register
@@ -42,9 +58,7 @@ final class StaticFallback
     public function add(array $static, array $runtime): array
     {
         $this->report = ['files' => 0, 'routes' => 0];
-        if (! $this->enabled) {
-            return $runtime;
-        }
+        $this->unregistered = [];
 
         $ids = $files = [];
         foreach ($runtime as $route) {
@@ -72,6 +86,10 @@ final class StaticFallback
             if (isset($files[$file]) || array_filter($routes, fn (RouteDefinition $r): bool => $this->heldAtRuntime($r, $unmatched)) !== []) {
                 continue;
             }
+            $this->unregistered[] = $this->describe((string) $file, $routes);
+            if (! $this->enabled) {
+                continue;
+            }
             $added = 0;
             foreach ($routes as $route) {
                 if (isset($ids[$route->id()])) {
@@ -88,6 +106,41 @@ final class StaticFallback
         }
 
         return $runtime;
+    }
+
+    /**
+     * The condition is the one written outside the file that guards its load, as the doctor reads it for
+     * `route_file_not_loaded_at_runtime`; else one `if` inside it that holds every route. With none, with several
+     * different ones, or with a read that has none, nothing is said.
+     *
+     * @param  list<RouteDefinition>  $routes  the routes read from the file
+     * @return array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}
+     */
+    private function describe(string $file, array $routes): array
+    {
+        $names = $found = [];
+        foreach ($routes as $route) {
+            if ($route->name !== null) {
+                $names[$route->name] = true;
+            }
+            // A loop header is not a condition.
+            $load = array_values(array_filter($route->conditions, static fn (array $c): bool => $c['file'] !== $file && ! in_array($c['branch'], ['loop', 'after-loop'], true)));
+            $guard = match (true) {
+                $load !== [] => [
+                    implode(' && ', array_column($load, 'text')),
+                    ['file' => $load[0]['file'], 'line' => $load[0]['line'], 'kind' => ConditionKind::strongest(...array_column($load, 'kind'))],
+                ],
+                $route->condition !== null && $route->conditionSite !== null && $route->branch !== 'loop' => [
+                    $route->condition,
+                    ['file' => $route->conditionSite['file'], 'line' => $route->conditionSite['line'], 'kind' => $route->conditionKind ?? ConditionKind::OTHER],
+                ],
+                default => [null, null],
+            };
+            $found[serialize($guard)] = $guard;
+        }
+        [$condition, $site] = count($found) === 1 ? reset($found) : [null, null];
+
+        return ['file' => $file, 'names' => array_map('strval', array_keys($names)), 'condition' => $condition, 'site' => $site];
     }
 
     /**

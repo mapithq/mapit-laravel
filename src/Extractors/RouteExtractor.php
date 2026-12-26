@@ -64,6 +64,12 @@ final class RouteExtractor implements Extractor
         return $this->runtime?->fallbackReport() ?? ['files' => 0, 'routes' => 0];
     }
 
+    /** @return list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}> route files the router registered nothing from */
+    public function unregisteredFiles(): array
+    {
+        return $this->runtime?->unregisteredFiles() ?? [];
+    }
+
     /** @return array{mode: string, untraced: int}|null how the last `extract()` traced registration sites */
     public function originsReport(): ?array
     {

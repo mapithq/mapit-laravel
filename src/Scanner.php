@@ -132,7 +132,9 @@ final class Scanner
         if ($sites !== []) {
             $mode['route_sites'] = $sites;
         }
-        $resolved = $this->resolver->resolve($graph, $files, RouteSiteReport::generating($sites));
+        // A scan that fell back to the code read every file, so it has none that was not registered.
+        $unregistered = $routes === null || ($mode['scan_mode'] ?? null) !== 'runtime' ? [] : $routes->unregisteredFiles();
+        $resolved = $this->resolver->resolve($graph, $files, RouteSiteReport::generating($sites), $unregistered);
         $labelled = (new LabelTranslator)->apply($resolved->graph, Translations::for($files));
         (new ExternalUsage)->apply($labelled, $files);
         sort($ran, SORT_STRING);

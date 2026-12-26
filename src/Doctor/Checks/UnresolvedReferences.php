@@ -6,6 +6,7 @@ use Mapit\Doctor\GeneratedNames;
 use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Problem;
 use Mapit\Doctor\Severity;
+use Mapit\Doctor\UnregisteredNames;
 use Mapit\Graph\EdgeType;
 use Mapit\Graph\NodeType;
 use Mapit\Resolve\UnresolvedReference;
@@ -49,7 +50,8 @@ final class UnresolvedReferences implements Check
     }
 
     /**
-     * A route name with no route, when the routes are cached or the app generates routes; else as given.
+     * A route name with no route, when the routes are cached, the app generates routes or a route file was not
+     * registered; else as given.
      *
      * @param  array<string, mixed>  $target
      * @param  array{Severity, string, string}  $report
@@ -65,8 +67,16 @@ final class UnresolvedReferences implements Check
         if ($index->routesCached && ! in_array($value, $index->routeNames(), true)) {
             return [$severity, "route('{$value}'){$method} has no route in the cached routes: it throws when this line runs. ".GeneratedNames::CACHED, GeneratedNames::CACHED_FIX.' If the name is still missing: '.$fix];
         }
+        if (($target['reason'] ?? null) === 'group_not_registered') {
+            $hint = UnregisteredNames::describe($target);
+
+            return [Severity::Low, "route('{$value}'){$method} has no route in this run. {$hint['message']}", $hint['fix']];
+        }
+        // An unregistered file is said after the generating site, or after a name a registered route is as close to.
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
         if (($target['reason'] ?? null) !== 'may_be_generated') {
-            return $report;
+            return [$report[0], $report[1].$unregistered, $report[2]];
         }
 
         $booted = $index->scanMode !== 'static';
@@ -76,7 +86,7 @@ final class UnresolvedReferences implements Check
             : "route('{$value}'){$method} is none of the route names read from the code. ";
 
         // The severity it has without a site: at most medium here, which a scan of the code alone does not lower.
-        return [$severity, $lead.$hint['message'], $hint['fix']];
+        return [$severity, $lead.$hint['message'].$unregistered, $hint['fix']];
     }
 
     /** @param  array<string, mixed>|null  $target */
