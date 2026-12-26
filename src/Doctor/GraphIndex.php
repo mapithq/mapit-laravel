@@ -54,6 +54,12 @@ final class GraphIndex
     /** Why the resolver could not link the name of this placeholder, when it said. */
     public function reasonFor(string $id): ?string
     {
+        return $this->targetFor($id)['reason'] ?? null;
+    }
+
+    /** @return array<string, mixed>|null the `target` of the unresolved entry of this placeholder */
+    public function targetFor(string $id): ?array
+    {
         if ($this->targets === null) {
             $this->targets = [];
             foreach ($this->unresolved as $entry) {
@@ -63,7 +69,7 @@ final class GraphIndex
             }
         }
 
-        return $this->targets[Node::canonicalId($id)]['reason'] ?? null;
+        return $this->targets[Node::canonicalId($id)] ?? null;
     }
 
     /** @return list<string> the names the routes of the map have */

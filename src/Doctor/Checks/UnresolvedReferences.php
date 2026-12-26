@@ -6,6 +6,7 @@ use Mapit\Doctor\GeneratedNames;
 use Mapit\Doctor\GraphIndex;
 use Mapit\Doctor\Problem;
 use Mapit\Doctor\Severity;
+use Mapit\Doctor\UnregisteredNames;
 use Mapit\Graph\EdgeType;
 use Mapit\Graph\NodeType;
 use Mapit\Resolve\UnresolvedReference;
@@ -49,7 +50,8 @@ final class UnresolvedReferences implements Check
     }
 
     /**
-     * A route name with no route, when the routes are cached or the app generates routes; else as given.
+     * A route name with no route, when the routes are cached, the app generates routes or a route file was not
+     * registered; else as given.
      *
      * @param  array<string, mixed>  $target
      * @param  array{Severity, string, string}  $report
@@ -64,6 +66,11 @@ final class UnresolvedReferences implements Check
         // A name some route has (with another method) is not missing from the routes.
         if ($index->routesCached && ! in_array($value, $index->routeNames(), true)) {
             return [$severity, "route('{$value}'){$method} has no route in the cached routes: it throws when this line runs. ".GeneratedNames::CACHED, GeneratedNames::CACHED_FIX.' If the name is still missing: '.$fix];
+        }
+        if (($target['reason'] ?? null) === 'group_not_registered') {
+            $hint = UnregisteredNames::describe($target);
+
+            return [Severity::Low, "route('{$value}'){$method} has no route in this run. {$hint['message']}", $hint['fix']];
         }
         if (($target['reason'] ?? null) !== 'may_be_generated') {
             return $report;

@@ -25,8 +25,9 @@ final class Resolver
 {
     /**
      * @param  array<string, mixed>|null  $generating  the `route_sites` entry a missing route name is reported with, when the app generates routes
+     * @param  list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>  $unregistered  route files a runtime scan registered nothing from
      */
-    public function resolve(Graph $graph, ProjectFiles $files, ?array $generating = null): ResolveResult
+    public function resolve(Graph $graph, ProjectFiles $files, ?array $generating = null, array $unregistered = []): ResolveResult
     {
         $nodes = [];
         foreach ($graph->nodes() as $node) {
@@ -55,7 +56,7 @@ final class Resolver
         /** @var array<string, true> $replaced canonical placeholder ids whose edges all went to routes */
         $replaced = [];
 
-        $this->routes($graph, $nodes, $files, $renames, $unlinked, $byName, $bySuffix, $byAlias, $unresolved, $splits, $assets, $linked, $moved, $replaced, $generating);
+        $this->routes($graph, $nodes, $files, $renames, $unlinked, $byName, $bySuffix, $byAlias, $unresolved, $splits, $assets, $linked, $moved, $replaced, $generating, $unregistered);
         $this->pages($nodes, $files, $renames, $unlinked, $unresolved);
         $this->classes($nodes, $graph, $renames);
         $this->livewire($nodes, $unresolved);
@@ -169,7 +170,7 @@ final class Resolver
      * prefix) is first looked up in the app's own alias map (see RouteAliases), then may match
      * the one route whose name ends with `.` and that name: both inferred.
      */
-    private function routes(Graph $graph, array &$nodes, ProjectFiles $files, array &$renames, array &$unlinked, array &$byName, array &$bySuffix, array &$byAlias, array &$unresolved, array &$splits, array &$assets, array &$linked, array &$moved, array &$replaced, ?array $generating): void
+    private function routes(Graph $graph, array &$nodes, ProjectFiles $files, array &$renames, array &$unlinked, array &$byName, array &$bySuffix, array &$byAlias, array &$unresolved, array &$splits, array &$assets, array &$linked, array &$moved, array &$replaced, ?array $generating, array $unregistered): void
     {
         /** @var array<string, bool> $assetOnly canonical placeholder id => every edge to it is a link to a static file */
         $assetOnly = [];
@@ -280,6 +281,9 @@ final class Resolver
             $target = $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null);
             if ($generating !== null && $this->hasNoRoute($node, $names)) {
                 $target = [...$target, 'reason' => 'may_be_generated', 'site' => ['file' => $generating['file'], 'line' => $generating['line'], 'kind' => $generating['kind']]];
+            } elseif ($this->hasNoRoute($node, $names) && ($missed = $this->unregisteredFor((string) $node->meta['name'], $unregistered)) !== null) {
+                $target = [...$target, 'reason' => 'group_not_registered', 'route_file' => $missed['file']]
+                    + array_filter(['computed' => $computed[$key] ?? false, 'condition' => $missed['condition'], 'site' => $missed['site']]);
             }
             $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $target);
         }
@@ -302,6 +306,36 @@ final class Resolver
         }
 
         return array_filter(array_keys($names), static fn (string|int $other): bool => str_ends_with((string) $other, ".{$name}")) === [];
+    }
+
+    /**
+     * The route file that was not registered whose names share the longest dot-separated prefix with this one, at
+     * least one segment of it; the first such file when several share as much.
+     *
+     * @param  list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>  $unregistered
+     * @return array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}|null
+     */
+    private function unregisteredFor(string $name, array $unregistered): ?array
+    {
+        $asked = explode('.', $name);
+        $best = null;
+        $most = 0;
+        foreach ($unregistered as $file) {
+            foreach ($file['names'] as $other) {
+                $segments = explode('.', $other);
+                // The last segment of a name is not a prefix of anything.
+                $limit = min(count($asked), count($segments)) - 1;
+                $shared = 0;
+                while ($shared < $limit && $asked[$shared] === $segments[$shared]) {
+                    $shared++;
+                }
+                if ($shared > $most) {
+                    [$best, $most] = [$file, $shared];
+                }
+            }
+        }
+
+        return $best;
     }
 
     /**

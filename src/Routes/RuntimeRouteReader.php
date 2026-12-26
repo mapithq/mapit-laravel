@@ -47,6 +47,12 @@ final class RuntimeRouteReader
         return $this->fallback->report();
     }
 
+    /** @return list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}> the route files the last `read()` found nothing registered from */
+    public function unregisteredFiles(): array
+    {
+        return $this->fallback->unregistered();
+    }
+
     /** The verbs this Laravel registers for `Route::any()` / `Route::redirect()`. */
     public function anyVerbs(): array
     {

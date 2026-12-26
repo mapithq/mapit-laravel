@@ -1,6 +1,7 @@
 # 0042. Route origins and routes that depend on the host
 
-Status: accepted. `--host`, the static fallback, layers 1 to 3 of route origins and `may_be_generated` are built.
+Status: accepted. `--host`, the static fallback, layers 1 to 3 of route origins, `may_be_generated` and
+`group_not_registered` are built.
 
 ## Context
 
@@ -78,7 +79,7 @@ false under the command line, and it is what `--host` is for. Without `--host` t
   never uses it.
 - `mapit:doctor` still reports `route_file_not_loaded_at_runtime` for such a file: the route nodes it holds are marked
   and do not count as registered.
-- Not done here: `group_not_registered` (PR 9).
+- `group_not_registered` is in its own amendment below.
 
 ## Consequences
 
@@ -228,8 +229,8 @@ As built (2026-12-24):
 - When `metadata.route_sites` has a site with a `kind` (`unknown` included), a route name with no route gets
   `target.reason: may_be_generated` and `target.site` `{file, line, kind}`. It replaces `computed_no_route`, also for
   a name an app wrapper built.
-- Order of reasons: `may_be_generated`, then `group_not_registered`, then `no_route_anywhere`. The last two come with
-  later plans.
+- Order of reasons: `may_be_generated`, then `group_not_registered`, then `no_route_anywhere` (the last is no
+  `reason` key, as before).
 - Severity (owner, 2026-12-24, which replaces decision 6). A booted router already holds the generated routes, so
   lowering every missing name would hide links that are really broken:
   - The app was booted: the name keeps the severity it has without a site (`high` for a link or form, `medium` for
@@ -267,3 +268,24 @@ As built (2026-12-24):
   definition, not by the registration site, or unnamed routes of one loop would become variants of one another.
 - App routes the static reader did not find gain a `file`, so the doctor checks that only look at the app's own routes
   start to include them.
+
+## Amendment: names of a route file that was not registered (route origins PR 9)
+
+A link to `panel.orders.index` in a runtime scan that did not load `routes/panel.php` is not a plain missing name. It
+is when the file was not read from the code either (`--no-static-fallback`), or when an app wrapper built the name and
+the file has no such route.
+
+- The static fallback lists the route files nothing was registered from, with their route names and condition, also
+  when it is off. Listing adds no route to the graph.
+- A route name with no route, written out or built by an app wrapper, that shares at least one leading dot-separated
+  segment with a name of such a file gets `target.reason: group_not_registered`; the file that shares the most
+  segments is named. Runtime scans only: a static scan reads every file.
+- The condition is the one written outside the file that guards its load, else one `if` inside it that holds every
+  route. With none, several different ones, or a read with none, no condition is written and `--host` is not promised.
+- `mapit:doctor` reports the name at `low`, with its usual code. Only a `request_host` condition suggests `--host`;
+  the names read from the code are the other way to check.
+- A computed name is never said to exist: "may point to a route in" the file.
+- A name built only in part from a variable is not an unresolved entry, so it gets no reason (known issue R22).
+- A wrong name that starts like the file's names is lowered to `low` too. The plan accepts that: the run did not see
+  the routes that would tell the two apart.
+
