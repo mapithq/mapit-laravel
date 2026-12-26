@@ -82,8 +82,10 @@ final class UnresolvedReferences implements Check
             ? "route('{$value}'){$method} has no route in this scan: it throws when this line runs. "
             : "route('{$value}'){$method} is none of the route names read from the code. ";
 
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
         // The severity it has without a site: at most medium here, which a scan of the code alone does not lower.
-        return [$severity, $lead.$hint['message'], $hint['fix']];
+        return [$severity, $lead.$hint['message'].$unregistered, $hint['fix']];
     }
 
     /** @param  array<string, mixed>|null  $target */

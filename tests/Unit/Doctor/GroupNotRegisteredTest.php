@@ -170,31 +170,88 @@ it('gives no reason when the code alone was read', function () {
         ->toBe(['by' => 'name', 'value' => 'panel.reports.index', 'reason' => 'computed_no_route']);
 });
 
-// The order of reasons is fixed (route origins plan, B3): a generating site anywhere in the app is named first.
-it('prefers may_be_generated when both apply', function () {
-    $web = file_get_contents(UNREGISTERED_APP.'/routes/web.php');
-    $root = unregisteredApp(['routes/web.php' => $web."\nforeach (config('shop.reports') as \$key) {\n    Route::view(\"reports/{\$key}\", 'home');\n}\n"]);
+const UNREGISTERED_LOOP = "\nforeach (config('shop.reports') as \$key) {\n    Route::view(\"reports/{\$key}\", 'home');\n}\n";
 
-    $result = unregisteredScan(false, $root);
+const UNREGISTERED_GENERATED = 'This app registers routes from config key shop.reports (routes/web.php:8); the name may come from an entry that is missing in this environment.';
 
-    expect(unregisteredTargets($result)['route:?:panel.orders.index']['reason'])->toBe('may_be_generated')
-        ->and(unregisteredProblems($result)[1])->toMatchArray(['severity' => 'high'])
-        ->and(unregisteredProblems($result)[1]['message'])->toContain('config key shop.reports')->not->toContain('routes/panel.php');
+/** The fixture with its panel file guarded by `$condition` ('' for none), and a site that generates routes when asked. */
+function unregisteredVariant(string $condition, bool $generating): string
+{
+    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
+    $host = "request()->getHost() === config('shop.panel_host')";
+    $guarded = "if ({$host}) {\n                \$this->mapPanelRoutes();\n            }";
+    $files = ['app/Providers/RouteServiceProvider.php' => str_replace($guarded, $condition === '' ? '$this->mapPanelRoutes();' : str_replace($host, $condition, $guarded), $provider)];
+    if ($generating) {
+        $files['routes/web.php'] = file_get_contents(UNREGISTERED_APP.'/routes/web.php').UNREGISTERED_LOOP;
+    }
+
+    return unregisteredApp($files);
+}
+
+/** The sentence about the panel file, for a literal or a computed name. */
+function unregisteredSentence(string $condition, bool $computed): string
+{
+    $when = $condition === '' ? '.' : ': '.($computed ? 'it loads' : 'they load')." only when {$condition} (app/Providers/RouteServiceProvider.php:15).";
+
+    return $computed
+        ? "The name is built by app code, so it may point to a route in routes/panel.php, which is not registered here{$when}"
+        : "The routes of routes/panel.php are not registered here{$when}";
+}
+
+// `may_be_generated` stays first, high; the unregistered file must not be hidden behind it.
+it('adds the unregistered file to a name that may be generated', function (string $condition, bool $fallback) {
+    $result = unregisteredScan($fallback, unregisteredVariant($condition, true));
+    $targets = unregisteredTargets($result);
+    $problems = unregisteredProblems($result);
+    // With the fallback on, the literal name is read from the code and is not missing.
+    $lines = $fallback ? [2 => ['panel.reports.index', true]] : [1 => ['panel.orders.index', false], 2 => ['panel.reports.index', true]];
+
+    foreach ($lines as $line => [$name, $computed]) {
+        expect($targets["route:?:{$name}"])->toMatchArray(['reason' => 'may_be_generated', 'site' => ['file' => 'routes/web.php', 'line' => 8, 'kind' => 'config']])
+            ->and($targets["route:?:{$name}"]['unregistered']['route_file'])->toBe('routes/panel.php')
+            ->and($targets["route:?:{$name}"]['unregistered']['computed'] ?? false)->toBe($computed)
+            ->and(array_key_exists('condition', $targets["route:?:{$name}"]['unregistered']))->toBe($condition !== '')
+            ->and(array_key_exists('site', $targets["route:?:{$name}"]['unregistered']))->toBe($condition !== '')
+            ->and($problems[$line])->toMatchArray([
+                'code' => 'broken_link', 'severity' => 'high',
+                'message' => '"'.($computed ? 'Reports' : 'Orders')."\" points to route('{$name}'), which has no route in this scan: the page fails to render. ".UNREGISTERED_GENERATED.' '.unregisteredSentence($condition, $computed),
+            ]);
+    }
+    // Only the site applies to a prefix no unregistered file shares.
+    expect($targets['route:?:admin.users.index'])->not->toHaveKey('unregistered')
+        ->and($problems[3]['message'])->toEndWith(UNREGISTERED_GENERATED);
+})->with([
+    'host' => ["request()->getHost() === config('shop.panel_host')"],
+    'config' => ["config('shop.panel')"],
+    'no condition' => [''],
+])->with(['fallback on' => [true], 'fallback off' => [false]]);
+
+it('adds it to a name that is not behind a link too', function () {
+    $root = unregisteredVariant("config('shop.panel')", true);
+    file_put_contents("{$root}/app/Http/Controllers/OrderController.php", "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('panel.done');\n    }\n}\n");
+    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
+
+    $problem = unregisteredProblems(unregisteredScan(false, $root), 'app/Http/Controllers/OrderController.php')[9];
+
+    expect($problem)->toMatchArray([
+        'code' => 'unresolved', 'severity' => 'medium',
+        'message' => "route('panel.done') has no route in this scan: it throws when this line runs. ".UNREGISTERED_GENERATED.' '.unregisteredSentence("config('shop.panel')", false),
+    ]);
 });
 
-it('words the reason in the viewer as the doctor does', function (string $condition, bool $computed) {
-    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
-    $guarded = "if (request()->getHost() === config('shop.panel_host')) {\n                \$this->mapPanelRoutes();\n            }";
-    $root = unregisteredApp(['app/Providers/RouteServiceProvider.php' => str_replace($guarded, $condition === '' ? '$this->mapPanelRoutes();' : str_replace("request()->getHost() === config('shop.panel_host')", $condition, $guarded), $provider)]);
-
-    $result = unregisteredScan(false, $root);
+it('words the reason in the viewer as the doctor does', function (string $condition, bool $computed, bool $generating) {
+    $result = unregisteredScan(false, unregisteredVariant($condition, $generating));
     $graph = json_decode((new JsonWriter)->encode($result->graph, $result->metadata), true);
     $message = unregisteredProblems($result)[$computed ? 2 : 1]['message'];
-    $words = substr($message, strpos($message, 'in this run. ') + strlen('in this run. '));
+    // The sentence about the file, to the end of the message; what comes before it is the generating site's.
+    $words = substr($message, strpos($message, $computed ? 'The name is built' : 'The routes of'));
     $name = $computed ? 'panel.reports.index' : 'panel.orders.index';
+    $before = $generating ? '(routes/web.php:8); the name may come from an entry that is missing in this environment.' : "route('{$name}') has no route with this name.";
 
-    expect(viewerText($graph)['unresolved'])->toContain("route('{$name}') has no route with this name. {$words}");
+    expect($words)->toContain('routes/panel.php')
+        ->and(viewerText($graph)['unresolved'])->toContain("{$before} {$words} Used in ");
 })->with([
     'host' => ["request()->getHost() === config('shop.panel_host')"],
     'no condition' => [''],
-])->with(['literal' => [false], 'computed' => [true]])->skip(fn (): bool => (new ExecutableFinder)->find('node') === null, 'Node is not installed');
+])->with(['literal' => [false], 'computed' => [true]])->with(['alone' => [false], 'with a generating site' => [true]])
+    ->skip(fn (): bool => (new ExecutableFinder)->find('node') === null, 'Node is not installed');

@@ -73,11 +73,13 @@ final class BrokenLinks implements Check
         $booted = $index->scanMode !== 'static';
         $hint = GeneratedNames::describe($index->routeSites, $booted, $name);
 
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
         // A booted app holds the generated routes, so the link is as broken as without a site: same code and severity.
         return [
             $booted ? self::CODE : UnresolvedReferences::CODE,
             $booted ? Severity::High : Severity::Medium,
-            $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'],
+            $link.($booted ? ', which has no route in this scan: the page fails to render. ' : ', which none of the routes read from the code has. ').$hint['message'].$unregistered,
             $hint['fix'].$close,
         ];
     }

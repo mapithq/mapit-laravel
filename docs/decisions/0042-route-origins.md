@@ -282,6 +282,9 @@ the file has no such route.
   segments is named. Runtime scans only: a static scan reads every file.
 - The condition is the one written outside the file that guards its load, else one `if` inside it that holds every
   route. With none, several different ones, or a read with none, no condition is written and `--host` is not promised.
+- When the app also generates routes, `may_be_generated` stays the reason and keeps its severity, and the same
+  message adds that the file's routes are not registered here (owner, 2026-12-26). Else one generating site anywhere
+  would hide the file. The facts are in `target.unregistered`, apart from the generating site.
 - `mapit:doctor` reports the name at `low`, with its usual code. Only a `request_host` condition suggests `--host`;
   the names read from the code are the other way to check.
 - A computed name is never said to exist: "may point to a route in" the file.

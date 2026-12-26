@@ -279,11 +279,17 @@ final class Resolver
             $nodes[$key] = $this->placeholder($node);
             $unlinked[$key] = true;
             $target = $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null);
-            if ($generating !== null && $this->hasNoRoute($node, $names)) {
-                $target = [...$target, 'reason' => 'may_be_generated', 'site' => ['file' => $generating['file'], 'line' => $generating['line'], 'kind' => $generating['kind']]];
-            } elseif ($this->hasNoRoute($node, $names) && ($missed = $this->unregisteredFor((string) $node->meta['name'], $unregistered)) !== null) {
-                $target = [...$target, 'reason' => 'group_not_registered', 'route_file' => $missed['file']]
+            if ($this->hasNoRoute($node, $names)) {
+                $missed = $this->unregisteredFor((string) $node->meta['name'], $unregistered);
+                $notRegistered = $missed === null ? null : ['route_file' => $missed['file']]
                     + array_filter(['computed' => $computed[$key] ?? false, 'condition' => $missed['condition'], 'site' => $missed['site']]);
+                if ($generating !== null) {
+                    // Named first. The unregistered file is said beside it, under its own key: `site` is the generating one.
+                    $target = [...$target, 'reason' => 'may_be_generated', 'site' => ['file' => $generating['file'], 'line' => $generating['line'], 'kind' => $generating['kind']]]
+                        + array_filter(['unregistered' => $notRegistered]);
+                } elseif ($notRegistered !== null) {
+                    $target = [...$target, 'reason' => 'group_not_registered', ...$notRegistered];
+                }
             }
             $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $target);
         }

@@ -972,7 +972,6 @@ function mayBeGenerated(target) {
 /* What follows it when the name shares a prefix with a route file the run did not register (ADR 0042), as
    mapit:doctor words it (UnregisteredNames). */
 function groupNotRegistered(target) {
-  if ((data.metadata.route_origins || {}).mode === 'cached') return ['Routes are cached (php artisan route:cache), so the cache may be older than the code.'];
   const site = target.condition && target.site && target.site.file ? target.site : null;
   const when = one => site ? [': ', one ? 'it loads' : 'they load', ' only when ', target.condition, ' (', location_(site), ').'] : ['.'];
   return target.computed
@@ -997,7 +996,12 @@ function unresolvedText(u) {
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];
   const generated = t.reason === 'may_be_generated' && t.site && t.site.file ? [' ', ...mayBeGenerated(t)] : [];
-  const unregistered = t.reason === 'group_not_registered' && t.route_file ? [' ', ...groupNotRegistered(t)] : [];
+  /* With cached routes the cache is said once and nothing about a file; else a generating site comes first and the
+     unregistered file, when there is one too, after it. */
+  const cached = (data.metadata.route_origins || {}).mode === 'cached';
+  const file = t.reason === 'group_not_registered' ? t : generated.length ? t.unregistered : null;
+  const unregistered = file && file.route_file && !cached ? [' ', ...groupNotRegistered(file)] : [];
+  if (cached && t.reason === 'group_not_registered') generated.push(' Routes are cached (php artisan route:cache), so the cache may be older than the code.');
   return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.', ...generated, ...unregistered];
 }
 
