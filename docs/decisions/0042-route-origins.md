@@ -281,6 +281,10 @@ the file has no such route.
   with the names the booted router holds, not the ones the fallback added. Closeness is the number of leading
   dot-separated segments of the missing name, its last one left out, that a route name shares; a whole route name may
   be that prefix. Runtime scans only: a static scan reads every file.
+- A file that holds the very name is closer than anything: the name is `group_not_registered` even when a registered
+  route shares as many segments, and that file is the one named, also in `target.unregistered`. Otherwise, with
+  `--no-static-fallback`, the doctor would tell the developer to define a route that exists (owner's rule, "which one
+  is it closer to").
 - When such a file is strictly closer than every registered route, the name gets `target.reason:
   group_not_registered`; the closest file is named. When a registered route is as close or closer, the name keeps the
   severity, message and suggestion it has without this feature and the message adds the sentence about the file

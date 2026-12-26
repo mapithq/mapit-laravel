@@ -37,13 +37,20 @@ function unregisteredApp(array $files): string
     return $root;
 }
 
-/** A runtime scan in which only `routes/web.php` loaded. */
+/** A runtime scan in which only `routes/web.php` loaded, read as `Scanner::forApplication()` reads it. */
 function unregisteredScan(bool $fallback = true, string $root = UNREGISTERED_APP): ScanResult
 {
     Route::view('/', 'home')->name('home');
     $reader = new RuntimeRouteReader(app()->make('router'), $root, fallback: $fallback ? new StaticFallback : StaticFallback::off());
 
-    return (new Scanner([new RouteExtractor($reader), new ControllerExtractor, new BladeExtractor]))->scan($root, 'shop');
+    return (new Scanner([new RouteExtractor($reader), new ControllerExtractor($reader), new BladeExtractor]))->scan($root, 'shop');
+}
+
+/** A registered route to `OrderController@index`, written in the app's `web.php` as well, so that the action is read. */
+function routeToOrders(string $root): void
+{
+    file_put_contents("{$root}/routes/web.php", "\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\n", FILE_APPEND);
+    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
 }
 
 /** @return array<string, array> `target` by placeholder id */
@@ -117,7 +124,7 @@ it('leaves a name whose prefix no unregistered file shares as it was', function 
 
 it('reports a name that is not behind a link at low severity too', function () {
     $root = unregisteredApp(['app/Http/Controllers/OrderController.php' => "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('panel.done');\n    }\n}\n"]);
-    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
+    routeToOrders($root);
 
     $result = unregisteredScan(false, $root);
     $problem = unregisteredProblems($result, 'app/Http/Controllers/OrderController.php')[9];
@@ -229,7 +236,7 @@ it('adds the unregistered file to a name that may be generated', function (strin
 it('adds it to a name that is not behind a link too', function () {
     $root = unregisteredVariant("config('shop.panel')", true);
     file_put_contents("{$root}/app/Http/Controllers/OrderController.php", "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('panel.done');\n    }\n}\n");
-    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
+    routeToOrders($root);
 
     $problem = unregisteredProblems(unregisteredScan(false, $root), 'app/Http/Controllers/OrderController.php')[9];
 
@@ -316,6 +323,66 @@ it('keeps computed_no_route on a built name a registered route is as close to', 
         ->and($targets['route:?:admin.reports.daily'])->toMatchArray(['reason' => 'group_not_registered', 'computed' => true])
         ->and($problems[2]['severity'])->toBe('low');
 });
+
+/**
+ * `admin.users.index` is registered. The panel file holds `admin.reports`; `admin.users.export` is in it too, or in the
+ * second unregistered file, `routes/api.php`.
+ */
+function unregisteredExact(bool $second, string $extra = ''): string
+{
+    $head = "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\n";
+    $export = "Route::view('export', 'home')->name('admin.users.export');\n";
+    $root = unregisteredApp([
+        'routes/web.php' => file_get_contents(UNREGISTERED_APP.'/routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\n".$extra,
+        'routes/panel.php' => $head."Route::view('reports', 'home')->name('admin.reports');\n".($second ? '' : $export),
+        'routes/api.php' => $head.($second ? $export : ''),
+        'resources/views/home.blade.php' => "<a href=\"{{ route('admin.reports') }}\">Go</a>\n<a href=\"{{ route('admin.users.export') }}\">Go</a>\n<a href=\"{{ route('admin.users.indx') }}\">Go</a>\n",
+        'app/Http/Controllers/OrderController.php' => "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('admin.users.export');\n    }\n}\n",
+    ]);
+    Route::view('admin/users', 'home')->name('admin.users.index');
+    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
+
+    return $root;
+}
+
+// A registered `admin.*` route ties on segments; the file that holds the very name is closer than that.
+it('is low for a name an unregistered file holds word for word', function () {
+    $result = unregisteredScan(false, unregisteredExact(false));
+    $targets = unregisteredTargets($result);
+    $problems = unregisteredProblems($result);
+    $file = unregisteredSentence("request()->getHost() === config('shop.panel_host')", false);
+
+    foreach ([1 => 'admin.reports', 2 => 'admin.users.export'] as $line => $name) {
+        expect($targets["route:?:{$name}"])->toMatchArray(['reason' => 'group_not_registered', 'route_file' => 'routes/panel.php'])
+            ->and($problems[$line])->toMatchArray([
+                'code' => 'broken_link', 'severity' => 'low',
+                'message' => "\"Go\" points to route('{$name}'), which has no route in this run. {$file}",
+            ])
+            ->and($problems[$line]['fix'])->not->toContain('Define a route');
+    }
+    expect($problems[3])->toMatchArray(['severity' => 'high'])
+        ->and($problems[3]['fix'])->toStartWith("Did you mean 'admin.users.index'?");
+});
+
+it('is low for such a name that is not behind a link', function () {
+    $root = unregisteredExact(false);
+    file_put_contents("{$root}/resources/views/home.blade.php", '');
+
+    $problem = unregisteredProblems(unregisteredScan(false, $root), 'app/Http/Controllers/OrderController.php')[9];
+
+    expect($problem)->toMatchArray([
+        'code' => 'unresolved', 'severity' => 'low',
+        'message' => "route('admin.users.export') has no route in this run. ".unregisteredSentence("request()->getHost() === config('shop.panel_host')", false),
+    ])->and($problem['fix'])->not->toContain('Define a route');
+});
+
+it('names the file that holds the name, not one that only shares a prefix', function (bool $generating) {
+    $targets = unregisteredTargets(unregisteredScan(false, unregisteredExact(true, $generating ? UNREGISTERED_LOOP : '')));
+    $exact = $targets['route:?:admin.users.export'];
+
+    expect($exact['reason'])->toBe($generating ? 'may_be_generated' : 'group_not_registered')
+        ->and($generating ? $exact['unregistered']['route_file'] : $exact['route_file'])->toBe('routes/api.php');
+})->with(['alone' => [false], 'with a generating site' => [true]]);
 
 it('words the reason in the viewer as the doctor does', function (string $condition, bool $computed, bool $generating) {
     $result = unregisteredScan(false, unregisteredVariant($condition, $generating));

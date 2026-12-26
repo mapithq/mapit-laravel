@@ -323,14 +323,20 @@ final class Resolver
     }
 
     /**
-     * The route file that was not registered whose names are closest to this one, sharing at least one segment; the
-     * first such file when several share as much. `shared` is how many.
+     * The route file that was not registered that holds this very name, else the one whose names are closest to it,
+     * sharing at least one segment; the first such file when several are as close. `shared` is how many segments; for
+     * the very name it is more than any other name can share.
      *
      * @param  list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>  $unregistered
      * @return array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null, shared: int}|null
      */
     private function unregisteredFor(string $name, array $unregistered): ?array
     {
+        foreach ($unregistered as $file) {
+            if (in_array($name, $file['names'], true)) {
+                return [...$file, 'shared' => PHP_INT_MAX];
+            }
+        }
         $best = null;
         foreach ($unregistered as $file) {
             $shared = $this->closest($name, $file['names']);
