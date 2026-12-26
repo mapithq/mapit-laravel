@@ -234,6 +234,92 @@ function dimmedFor(role) {
 const stepEdges = step => [step.edge, ...(step.also || [])];
 const stepText = step => [...new Set(stepEdges(step).map(e => edgeText(e) + (e.confidence === 'inferred' ? ' (inferred)' : '')))].join(', ');
 
+/* ---------- route origins (ADR 0042) ---------- */
+/* "file:line", as `feeds_routes` writes a site. */
+const atLine = key => { const cut = key.lastIndexOf(':'); return { file: key.slice(0, cut), line: Number(key.slice(cut + 1)) || 1 }; };
+const lineKey = at => `${at.file}:${at.line}`;
+const routeSites = new Map([].concat(data.metadata.route_sites || []).map(site => [lineKey(site), site]));
+/* The line a `dynamic` route counts at, as `metadata.route_sites` counts it: a classified site among the lines that
+   registered it, else the registering line. */
+function siteOf(n) {
+  const at = n.meta.registered_at;
+  if (n.meta.dynamic !== true || !at) return null;
+  return [at, ...[].concat(n.meta.registered_via || [])].find(frame => (routeSites.get(lineKey(frame)) || {}).kind) || at;
+}
+const word = value => el('code', {}, text(value));
+/* What a site registers its routes from, to follow "routes"; nothing for a line the code reader did not classify. */
+function siteSource(site) {
+  const named = (value, before, after, bare) => value ? [before, word(value), after] : [bare];
+  switch (site && site.kind) {
+    case undefined: case null: return [];
+    case 'database': return named(site.table, 'from the ', ' table', 'from the database');
+    case 'config': return named(site.key, 'from the config key ', '', 'from configuration');
+    case 'array': return ['from an array in the code' + (site.count ? ` (${site.count} ${site.count === 1 ? 'item' : 'items'})` : '')];
+    case 'files': return named(site.pattern, 'from files matched by ', '', 'from files it finds at run time');
+    case 'data_file': return named(site.path, 'from the data file ', '', 'from a data file');
+    case 'package': return named(site.provider, 'from route files that ', ' loads', 'from route files that a provider loads');
+    case 'macro': return named(site.macro, 'with the route macro ', '', 'with a route macro');
+    case 'attributes': return ['from route attributes' + (site.classes ? ` (${site.classes} ${site.classes === 1 ? 'class' : 'classes'})` : '')];
+    case 'folio': return named([].concat(site.paths || []).join(', '), 'from Folio pages at ', '', 'from Folio pages');
+    case 'unknown': return ['from a source Mapit could not identify'];
+    default: return ['(kind: ', word(site.kind), ')'];
+  }
+}
+const siteGuard = site => site && site.guard ? el('div', {}, 'Around it in the code: ', [].concat(site.guard).flatMap((g, i) => [i ? ', ' : null, word(g)])) : null;
+const frameList = frames => frames.flatMap((frame, i) => [i ? ', ' : null, location_(frame)]);
+
+/* Where a route was registered. A static scan and an older graph have none of these keys, and then nothing is said. */
+function originSection(n, take) {
+  const at = take('registered_at'), via = [].concat(take('registered_via') || []), by = take('registered_by');
+  const inPackage = take('registered_in_vendor') === true, name = take('registered_package'), from = take('generated_from');
+  const counted = siteOf(n), site = counted && routeSites.get(lineKey(counted));
+  take('dynamic');
+  const here = !!counted && !!at && lineKey(counted) === lineKey(at);
+  const total = site && site.routes > 0 ? site.routes : 0;
+  const share = total === 1 ? 'the only route' : `one of ${total} routes`;
+  const source = siteSource(site);
+  const lines = [
+    at ? ['Registered at ', location_(at), total && here ? ` (${share} from this line)` : null] : null,
+    total && !here ? [share[0].toUpperCase() + share.slice(1) + ' counted at ', location_(counted)] : null,
+    via.length ? ['Registered through ', ...frameList(via)] : null,
+    inPackage ? ['Registered in a package', ...(name ? [': ', word(name)] : [])] : null,
+    by === 'framework' ? ['Registered by the framework: no line of the app or of a package did it.'] : null,
+    from && from.kind === 'database' && from.table ? ['Generated from the ', word(from.table), ' table.']
+      : source.length ? ['The code ', ...(here ? ['at this line'] : ['at ', location_(counted)]), ' registers routes ', ...source, '.'] : null,
+    site && site.defined_at ? ['The macro is defined at ', location_(site.defined_at)] : null,
+    siteGuard(site),
+    n.meta.dynamic === true ? ['Reading the code did not find this route. That does not prove that it is generated.'] : null,
+  ].filter(Boolean);
+  return lines.length ? section('Registration', lines.map(line => el('div', {}, line))) : [];
+}
+
+/* The sites that registered routes from a table. */
+function feedsSection(keys) {
+  return section('Routes registered from this table', el('ul', {}, [].concat(keys).map(key => {
+    const site = routeSites.get(key);
+    const count = !site || site.routes === undefined ? null
+      : site.routes === 0 ? 'no route counted in this run' : `${site.routes} ${site.routes === 1 ? 'route' : 'routes'} in this run`;
+    return el('li', {}, location_(atLine(key)), count ? el('span', { class: 'edge-type' }, ` ${count}`) : null, siteGuard(site));
+  })));
+}
+
+/* The `dynamic` routes under the line that registered them, the line with the most first. */
+function siteGroups() {
+  const groups = new Map();
+  for (const n of data.nodes) {
+    const at = n.type === 'route' && shown(n.id) && siteOf(n);
+    if (at) push(groups, lineKey(at), n);
+  }
+  if (!groups.size) return [];
+  const sorted = [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  return [el('details', { class: 'group' }, el('summary', {}, `Dynamic routes by registration site (${sorted.length})`),
+    sorted.map(([key, routes]) => {
+      const source = siteSource(routeSites.get(key));
+      return el('details', { class: 'site' }, el('summary', {}, word(key), source.length ? [' ', ...source] : null, ` (${routes.length})`),
+        el('ul', { class: 'tree' }, routes.sort((a, b) => a.label.localeCompare(b.label)).map(n => treeItem(start(n.id), new Set()))));
+    }))];
+}
+
 /* ---------- tree ---------- */
 function treeItem(step, ancestors) {
   const cycle = ancestors.has(keyOf(step));
@@ -284,7 +370,7 @@ function renderTree() {
     const items = el('ul', { class: 'tree' }, [...steps.values()].map(s => treeItem(s, new Set())));
     return closed ? [el('details', { class: 'group' }, el('summary', {}, `${title} (${steps.size})`), items)] : [el('div', { class: 'group' }, `${title} (${steps.size})`), items];
   };
-  $('tree').replaceChildren(...group('Pages', pages), ...group('Layouts & components', parts, true), ...group('Scheduled tasks', schedulers), ...group('Routes not reached from a page', orphans));
+  $('tree').replaceChildren(...group('Pages', pages), ...group('Layouts & components', parts, true), ...group('Scheduled tasks', schedulers), ...group('Routes not reached from a page', orphans), ...siteGroups());
   if (!$('tree').children.length) $('tree').append(el('p', { class: 'muted' }, 'Nothing to show with these filters.'));
 }
 
@@ -649,10 +735,12 @@ function metaSections(n) {
     const file = take('file'), path = take('path');
     parts.push(...section('Static file', el('p', {}, 'Opens a file, not a route: ', el('code', {}, path), file ? [' (', el('code', {}, file), ')'] : null)));
   }
+  if (n.type === 'route') parts.push(...originSection(n, take));
+  const feeds = n.type === 'table' && take('feeds_routes');
+  if (feeds) parts.push(...feedsSection(feeds));
   const unread = take('unresolved_queries');
   if (unread) {
-    const at = key => { const cut = key.lastIndexOf(':'); return { file: key.slice(0, cut), line: Number(key.slice(cut + 1)) || 1 }; };
-    const queries = Object.entries(unread).map(([key, query]) => ({ ...query, ...at(key) })).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    const queries = Object.entries(unread).map(([key, query]) => ({ ...query, ...atLine(key) })).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
     parts.push(...section('Unreadable queries',
       el('p', {}, `${queries.length === 1 ? '1 line has a query' : queries.length + ' lines have a query'} with a table Mapit cannot read.`),
       el('ul', {}, queries.map(q => el('li', {}, location_(q), el('div', { class: 'edge-type' },
@@ -858,6 +946,29 @@ document.title = 'Mapit · ' + (meta.app_name || '');
 $('stats').textContent = `${data.nodes.length} nodes · ${data.edges.length} edges` + (meta.scan_mode ? ` · ${meta.scan_mode} routes` : '');
 if (meta.fallback_reason) $('stats').title = meta.fallback_reason;
 /* ---------- unresolved ---------- */
+/* What follows "has no route with this name" when the app generates routes (ADR 0042), as mapit:doctor words it
+   (GeneratedNames). It never says that the name exists or that a place makes it. */
+function mayBeGenerated(target) {
+  const info = data.metadata;
+  if ((info.route_origins || {}).mode === 'cached') return ['Routes are cached (php artisan route:cache), so the cache may be older than the code.'];
+  /* Read from the code only, Mapit cannot check; a booted router already holds the generated routes. */
+  const booted = info.scan_mode !== 'static';
+  const site = routeSites.get(lineKey(target.site)) || target.site;
+  const classified = [...routeSites.values()].filter(s => s.kind);
+  const others = Math.max(classified.length - 1, 0), places = others === 1 ? 'place' : 'places';
+  const data_ = ['database', 'config', 'data_file'];
+  if (!['array', 'files', 'package', 'macro', 'attributes', 'folio', ...data_].includes(site.kind)) {
+    return ['Routes are generated at ', location_(site), others ? ` and at ${others} other ${places}` : '', booted ? '.' : ', which Mapit cannot check from the code.'];
+  }
+  const may = !booted ? 'the name may be one of them, and Mapit cannot check it from the code.'
+    : site.kind === 'database' ? 'the name may come from a row that is missing in this environment.'
+      : data_.includes(site.kind) ? 'the name may come from an entry that is missing in this environment.' : 'the name may be registered there.';
+  const fed = booted && !data_.includes(site.kind) && classified.find(s => data_.includes(s.kind));
+  return ['This app registers routes ', ...siteSource(site), ' (', location_(site), ')',
+    others ? ` and has ${others} other ${places} that ${others === 1 ? 'generates' : 'generate'} routes` : '', '; ', may,
+    ...(fed ? [' Some routes come from data (', location_(fed), '): check that it exists in this environment.'] : [])];
+}
+
 /* One plain sentence for each thing Mapit found in the code and could not connect. `target` says what was looked for. */
 function unresolvedText(u) {
   const t = u.target, code = value => el('code', {}, value);
@@ -874,7 +985,8 @@ function unresolvedText(u) {
   }
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];
-  return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.'];
+  const generated = t.reason === 'may_be_generated' && t.site && t.site.file ? [' ', ...mayBeGenerated(t)] : [];
+  return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.', ...generated];
 }
 
 function unresolvedSites(u) {

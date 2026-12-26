@@ -1,6 +1,7 @@
 <?php
 
 use Mapit\Scanner;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
 /*
@@ -170,6 +171,22 @@ it('records where each route of the app was registered, as EXPECTED.md lists the
     $graph = json_decode(file_get_contents("{$this->shop}/storage/mapit/graph.json"), true);
     expect(array_column($graph['nodes'], null, 'id')['table:menu_items']['meta']['feeds_routes'])->toBe(['routes/menu.php:9']);
 });
+
+it('shows the origins of a runtime scan in the viewer', function () {
+    $this->shop = originsApp();
+    originsScan($this->shop);
+    $graph = json_decode(file_get_contents("{$this->shop}/storage/mapit/graph.json"), true);
+
+    ['detail' => $orders, 'tree' => $tree] = viewerText($graph, 'route:GET:/admin/orders');
+
+    expect($orders)->toContain('Registered at routes/menu.php:9 (one of 2 routes from this line)', 'Generated from the menu_items table.')
+        ->and(viewerText($graph, 'route:GET:/blog')['detail'])->toContain('One of 2 routes counted at routes/web.php:13')
+        ->and(viewerText($graph, 'route:GET:/orders')['detail'])->toContain('registers routes with the route macro shopResource.', 'The macro is defined at app/Providers/AppServiceProvider.php:13')
+        ->and(viewerText($graph, 'route:GET:/shopkit/status')['detail'])->toContain('Registered in a package: acme/shopkit')
+        ->and(viewerText($graph, 'table:menu_items')['detail'])->toContain('routes/menu.php:9 2 routes in this run')
+        ->and($tree)->toContain('Dynamic routes by registration site (4)')
+        ->and(viewerText($graph)['unresolved'])->toContain("route('admin.orders.export') has no route with this name. This app registers routes from the menu_items table (routes/menu.php:9) and has 3 other places that generate routes; the name may come from a row that is missing in this environment.");
+})->skip(fn (): bool => (new ExecutableFinder)->find('node') === null, 'Node is not installed');
 
 it('keeps a missing name high when the app was booted, and says to check the data', function () {
     $this->shop = originsApp();

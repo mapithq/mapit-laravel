@@ -326,6 +326,11 @@ A `reads` / `writes` edge from a query (ADR 0038) carries its operation in its l
 or `subquery`) and is drawn in the table colour: solid for the query builder, dotted for raw SQL, and dashed like any
 other when `inferred`. Query edges that look alike between two nodes are drawn as one line that lists what they do. A node with `meta.unresolved_queries` lists those lines with the reason of each.
 
+Route origins (ADR 0042) are read from the graph only: a route's detail names the line that registered it, the count
+and `kind` of its site in `metadata.route_sites`, and whether the code reader missed it; a table with `meta.feeds_routes`
+lists those lines; and the tree has a closed group of `dynamic` routes by registration site. A graph without these keys
+shows none of it.
+
 A **Problems** tab next to Map lists `metadata.problems` with severity toggles, a text filter, editor
 links and "Show on map". `#problems` in the address opens it; it is hidden for graphs written before it.
 
