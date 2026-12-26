@@ -157,9 +157,28 @@ Reads each routed action's body and follows the services it calls, up to
 | `Controllers\MethodAnalyzer` | One method or closure body in, `Finding`s out. |
 | `Controllers\ClassKinds` | What a class is, and which policy a model has. |
 | `Controllers\Implementations` | Which app classes can answer a call on an interface: provider bindings, else `implements` (ADR 0022). |
-| `Controllers\DbQueries` | What query builder method names do, and how a table name is read (ADR 0038). `MethodAnalyzer` reads class constants and says why a name cannot be read; `ChainWalker` notes those queries on the actor and `Resolver` lists them in `metadata.unresolved`. |
+| `Controllers\DbQueries` | What query builder method names do, and how a table name is read (ADR 0038). |
 | `Controllers\RawSql` | Pure: the tables and operation of a hand-written SQL statement, by a strict grammar, or null when it cannot be read (ADR 0038). |
 | `Controllers\EloquentMethods` | Read and write method names. |
+
+### Queries that bypass models (`Controllers\DbQueries`, `Controllers\RawSql`)
+
+A query on the `DB` facade (or the global `DB` alias) or on an injected connection gives a `reads` / `writes` edge
+from the actor straight to `table:<name>` (`table:<connection>.<name>` after `DB::connection('name')`), with
+`meta.operation`, `via`, `table_via` and `role`. It is read in every body `MethodAnalyzer` walks, so route closures,
+services, jobs, listeners and Livewire and Filament actions get it too. See
+[ADR 0038](decisions/0038-db-query-tracking.md) for what each method means and what is not read, and
+[graph-schema.md](graph-schema.md#queries-that-bypass-models-adr-0038) for the shapes.
+
+| Step | What happens |
+|---|---|
+| Builder | `MethodAnalyzer` follows a chain from `table()` or `query()` to the call that runs it, which `DbQueries` classifies. A builder held in a local keeps its table. One that is returned is an `inferred` read with operation `unknown`. Joins, `from()` and inner queries are kept with the outer query and become edges when it runs or is returned. |
+| Table name | A literal, or a class constant of the app. Anything else makes a `Finding` flagged `unresolved` with a reason (`variable`, `property`, `config`, `expression`), and so does a connection name that is not a literal. |
+| Raw SQL | `DB::select()`, `insert()`, `statement()` and the rest of that family. `RawSql` reads a plain literal holding one statement and gives each table its own operation and role. It returns null, never part of a statement, for anything outside its grammar: reason `raw-sql`. |
+| Unresolved | `ChainWalker` writes the flagged findings on the actor as `meta.unresolved_queries` (one per line); `Resolver` lists them in `metadata.unresolved` as `kind: query`, one entry per actor and reason. |
+| Doctor | `UnresolvedReferences` words each entry by its reason (`low`), `TablesWithoutModels` is silent for a queried table and `TablesWithoutMigrations` reports one no migration creates (see [Doctor](#doctor-srcdoctor-commandsdoctorcommand)). |
+| Impact | The walk already follows `reads` / `writes`. `ImpactReport` adds `operation` and `role` to a step into a table. |
+| Viewer | See [Viewer](#viewer-srcoutputhtmlwriterphp-resourcesviewer). |
 
 ### External APIs (`src/Externals`, `Controllers\ExternalTargets`, `Resolve\ExternalUsage`)
 
@@ -231,6 +250,7 @@ extractor tests compare their output to it by id and confidence. See
 | `requests` | Form requests: rule formats, partial rules, every `authorize()` outcome, an abstract base class. |
 | `models` | Table naming, pivots, inherited and trait relations, twin relations, polymorphic and through relations, non-literal values. |
 | `migrations` | Later table changes, renames and drops, filename order across folders, foreign key styles, a named connection. |
+| `queries` | Database queries that bypass models (ADR 0038): the facade, an injected connection, the query builder, raw SQL, and the queries whose table cannot be read. |
 
 Guards: `pint.json` excludes `tests/Fixtures` (formatting would shift lines),
 `composer.json` keeps the fixtures out of the classmap, and
