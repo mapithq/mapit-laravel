@@ -202,6 +202,9 @@ final class Resolver
         $names = $this->preferRegistered($names, $nodes);
         $actions = $this->preferRegistered($actions, $nodes);
 
+        // What the booted router holds, without the routes the static fallback added: a missing name is compared with these.
+        $booted = array_keys(array_filter($names, static fn (array $ids): bool => array_filter($ids, static fn (string $id): bool => ($nodes[Node::canonicalId($id)]->meta['not_registered_at_runtime'] ?? false) !== true) !== []));
+
         $matcher = new RouteMatcher($nodes);
         $pages = new PageBases($nodes, $graph->edges(), $files);
         $aliases = null;
@@ -280,7 +283,8 @@ final class Resolver
             $unlinked[$key] = true;
             $target = $this->lookedFor($node, ($computed[$key] ?? false) ? 'computed_no_route' : null);
             if ($this->hasNoRoute($node, $names)) {
-                $missed = $this->unregisteredFor((string) $node->meta['name'], $unregistered);
+                $asked = (string) $node->meta['name'];
+                $missed = $this->unregisteredFor($asked, $unregistered);
                 $notRegistered = $missed === null ? null : ['route_file' => $missed['file']]
                     + array_filter(['computed' => $computed[$key] ?? false, 'condition' => $missed['condition'], 'site' => $missed['site']]);
                 if ($generating !== null) {
@@ -288,7 +292,11 @@ final class Resolver
                     $target = [...$target, 'reason' => 'may_be_generated', 'site' => ['file' => $generating['file'], 'line' => $generating['line'], 'kind' => $generating['kind']]]
                         + array_filter(['unregistered' => $notRegistered]);
                 } elseif ($notRegistered !== null) {
-                    $target = [...$target, 'reason' => 'group_not_registered', ...$notRegistered];
+                    // Only a file strictly closer to the name than any booted route explains it away; else a typo beside one
+                    // small unregistered file would no longer be a broken link.
+                    $target = $missed['shared'] > $this->closest($asked, $booted)
+                        ? [...$target, 'reason' => 'group_not_registered', ...$notRegistered]
+                        : [...$target, 'unregistered' => $notRegistered];
                 }
             }
             $unresolved[] = new UnresolvedReference(UnresolvedReference::PLACEHOLDER, $node->id, $node->evidence, null, $target);
@@ -315,33 +323,46 @@ final class Resolver
     }
 
     /**
-     * The route file that was not registered whose names share the longest dot-separated prefix with this one, at
-     * least one segment of it; the first such file when several share as much.
+     * The route file that was not registered whose names are closest to this one, sharing at least one segment; the
+     * first such file when several share as much. `shared` is how many.
      *
      * @param  list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>  $unregistered
-     * @return array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}|null
+     * @return array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null, shared: int}|null
      */
     private function unregisteredFor(string $name, array $unregistered): ?array
     {
-        $asked = explode('.', $name);
         $best = null;
-        $most = 0;
         foreach ($unregistered as $file) {
-            foreach ($file['names'] as $other) {
-                $segments = explode('.', $other);
-                // The last segment of a name is not a prefix of anything.
-                $limit = min(count($asked), count($segments)) - 1;
-                $shared = 0;
-                while ($shared < $limit && $asked[$shared] === $segments[$shared]) {
-                    $shared++;
-                }
-                if ($shared > $most) {
-                    [$best, $most] = [$file, $shared];
-                }
+            $shared = $this->closest($name, $file['names']);
+            if ($shared > ($best['shared'] ?? 0)) {
+                $best = [...$file, 'shared' => $shared];
             }
         }
 
         return $best;
+    }
+
+    /**
+     * The most leading dot-separated segments this name shares with one of the others. Its last segment is never
+     * part of that prefix; another name may be the whole of it (`admin.reports` for `admin.reports.daily`).
+     *
+     * @param  list<string|int>  $others
+     */
+    private function closest(string $name, array $others): int
+    {
+        $asked = explode('.', $name);
+        array_pop($asked);
+        $most = 0;
+        foreach ($others as $other) {
+            $segments = explode('.', (string) $other);
+            $shared = 0;
+            while (isset($asked[$shared], $segments[$shared]) && $asked[$shared] === $segments[$shared]) {
+                $shared++;
+            }
+            $most = max($most, $shared);
+        }
+
+        return $most;
     }
 
     /**

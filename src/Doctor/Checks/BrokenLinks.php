@@ -66,14 +66,15 @@ final class BrokenLinks implements Check
             return [self::CODE, Severity::Low, "{$link}, which has no route in this run. {$hint['message']}", $hint['fix'].$close];
         }
 
+        // An unregistered file is said after the generating site, or after a name a registered route is as close to.
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
         if (($target['reason'] ?? null) !== 'may_be_generated') {
-            return [self::CODE, Severity::High, "{$link}, which does not exist: the page fails to render.", $did];
+            return [self::CODE, Severity::High, "{$link}, which does not exist: the page fails to render.{$unregistered}", $did];
         }
 
         $booted = $index->scanMode !== 'static';
         $hint = GeneratedNames::describe($index->routeSites, $booted, $name);
-
-        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
 
         // A booted app holds the generated routes, so the link is as broken as without a site: same code and severity.
         return [

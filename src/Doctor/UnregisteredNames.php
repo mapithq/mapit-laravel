@@ -17,7 +17,7 @@ final class UnregisteredNames
     /**
      * The sentences that follow "route('x') has no route in this run.", and the fix.
      *
-     * @param  array<string, mixed>  $target  the `target` of an unresolved entry with `reason: group_not_registered`, or its `unregistered` when `may_be_generated` is named first
+     * @param  array<string, mixed>  $target  the `target` of an unresolved entry with `reason: group_not_registered`, or its `unregistered` when the name keeps its own severity
      * @return array{message: string, fix: string}
      */
     public static function describe(array $target): array

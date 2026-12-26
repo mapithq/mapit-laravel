@@ -277,9 +277,15 @@ the file has no such route.
 
 - The static fallback lists the route files nothing was registered from, with their route names and condition, also
   when it is off. Listing adds no route to the graph.
-- A route name with no route, written out or built by an app wrapper, that shares at least one leading dot-separated
-  segment with a name of such a file gets `target.reason: group_not_registered`; the file that shares the most
-  segments is named. Runtime scans only: a static scan reads every file.
+- A route name with no route, written out or built by an app wrapper, is compared with the names of those files and
+  with the names the booted router holds, not the ones the fallback added. Closeness is the number of leading
+  dot-separated segments of the missing name, its last one left out, that a route name shares; a whole route name may
+  be that prefix. Runtime scans only: a static scan reads every file.
+- When such a file is strictly closer than every registered route, the name gets `target.reason:
+  group_not_registered`; the closest file is named. When a registered route is as close or closer, the name keeps the
+  severity, message and suggestion it has without this feature and the message adds the sentence about the file
+  (`target.unregistered`). Without the comparison one small unregistered file, holding only `admin.ping`, would lower
+  every broken `admin.*` link (owner, 2026-12-26).
 - The condition is the one written outside the file that guards its load, else one `if` inside it that holds every
   route. With none, several different ones, or a read with none, no condition is written and `--host` is not promised.
 - When the app also generates routes, `may_be_generated` stays the reason and keeps its severity, and the same
@@ -289,6 +295,6 @@ the file has no such route.
   the names read from the code are the other way to check.
 - A computed name is never said to exist: "may point to a route in" the file.
 - A name built only in part from a variable is not an unresolved entry, so it gets no reason (known issue R22).
-- A wrong name that starts like the file's names is lowered to `low` too. The plan accepts that: the run did not see
-  the routes that would tell the two apart.
+- A wrong name that is closer to the file's names than to any registered route is lowered to `low` too: the run did
+  not see the routes that would tell the two apart.
 

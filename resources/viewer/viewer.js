@@ -996,10 +996,10 @@ function unresolvedText(u) {
   if (t.value === 'route') return ['A route name built at run time', t.method ? ` (${t.method})` : '', ' cannot be read from the code.'];
   if (t.value.includes('${')) return ['A route name built at run time (', code(t.value), ') cannot be read from the code.'];
   const generated = t.reason === 'may_be_generated' && t.site && t.site.file ? [' ', ...mayBeGenerated(t)] : [];
-  /* With cached routes the cache is said once and nothing about a file; else a generating site comes first and the
-     unregistered file, when there is one too, after it. */
+  /* With cached routes the cache is said once and nothing about a file. Else the file explains the name
+     (`group_not_registered`), or is said after what else is known about it (`unregistered`). */
   const cached = (data.metadata.route_origins || {}).mode === 'cached';
-  const file = t.reason === 'group_not_registered' ? t : generated.length ? t.unregistered : null;
+  const file = t.reason === 'group_not_registered' ? t : t.unregistered;
   const unregistered = file && file.route_file && !cached ? [' ', ...groupNotRegistered(file)] : [];
   if (cached && t.reason === 'group_not_registered') generated.push(' Routes are cached (php artisan route:cache), so the cache may be older than the code.');
   return [code(`route('${t.value}')`), t.method ? ` (${t.method})` : '', ' has no route with this name.', ...generated, ...unregistered];

@@ -239,6 +239,84 @@ it('adds it to a name that is not behind a link too', function () {
     ]);
 });
 
+/** `admin.users.index` is registered; the unregistered panel file holds `admin.reports` only. */
+function unregisteredAdmin(): string
+{
+    $links = ["route('admin.reports.daily')", "route('admin.users.indx')", "route('admin.other.page')", "adminRoute('reports.daily')", "adminRoute('users.indx')"];
+    $root = unregisteredApp([
+        'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('reports', 'home')->name('admin.reports');\n",
+        'routes/web.php' => file_get_contents(UNREGISTERED_APP.'/routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\nRoute::get('home/order', [\\App\\Http\\Controllers\\OrderController::class, 'show']);\n",
+        'app/helpers.php' => "<?php\n\nfunction adminRoute(string \$page): string\n{\n    return route('admin.'.\$page);\n}\n",
+        'resources/views/home.blade.php' => implode('', array_map(static fn (string $link): string => "<a href=\"{{ {$link} }}\">Go</a>\n", $links)),
+        'app/Http/Controllers/OrderController.php' => "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('admin.users.gone');\n    }\n\n    public function show()\n    {\n        return redirect()->route('admin.reports.gone');\n    }\n}\n",
+    ]);
+    Route::view('admin/users', 'home')->name('admin.users.index');
+    Route::get('home/orders', 'App\\Http\\Controllers\\OrderController@index');
+    Route::get('home/order', 'App\\Http\\Controllers\\OrderController@show');
+
+    return $root;
+}
+
+it('lowers a name only when the unregistered file is strictly closer than a registered route', function (bool $fallback) {
+    $result = unregisteredScan($fallback, unregisteredAdmin());
+    $targets = unregisteredTargets($result);
+    $problems = unregisteredProblems($result);
+    $file = unregisteredSentence("request()->getHost() === config('shop.panel_host')", false);
+    $built = unregisteredSentence("request()->getHost() === config('shop.panel_host')", true);
+    $broken = static fn (string $name): string => "\"Go\" points to route('{$name}'), which does not exist: the page fails to render. ";
+
+    // Two segments of the file's name against one of the registered route's.
+    expect($targets['route:?:admin.reports.daily']['reason'])->toBe('group_not_registered')
+        ->and($problems[1])->toMatchArray([
+            'severity' => 'low',
+            'message' => "\"Go\" points to route('admin.reports.daily'), which has no route in this run. {$file}",
+        ])
+        // A typo of a registered name stays high, keeps its suggestion and still says the file.
+        ->and($targets['route:?:admin.users.indx'])->not->toHaveKey('reason')
+        ->and($targets['route:?:admin.users.indx']['unregistered']['route_file'])->toBe('routes/panel.php')
+        ->and($problems[2])->toMatchArray(['code' => 'broken_link', 'severity' => 'high', 'message' => $broken('admin.users.indx').$file])
+        ->and($problems[2]['fix'])->toStartWith("Did you mean 'admin.users.index'?")
+        // One segment each: a tie keeps the severity.
+        ->and($targets['route:?:admin.other.page'])->not->toHaveKey('reason')
+        ->and($problems[3])->toMatchArray(['severity' => 'high', 'message' => $broken('admin.other.page').$file]);
+
+    // The fourth and fifth links ask for the same two names through a wrapper, and are reported as the literal ones are.
+    expect($problems[4]['severity'])->toBe('low')->and($problems[5]['severity'])->toBe('high')->and($built)->not->toBe($file);
+
+    $redirect = unregisteredProblems($result, 'app/Http/Controllers/OrderController.php');
+    expect($redirect[9])->toMatchArray([
+        'code' => 'unresolved', 'severity' => 'medium',
+        'message' => "route('admin.users.gone') has no route with this name: it throws when this line runs. {$file}",
+    ])
+        ->and(array_keys($redirect))->toBe([9, 14])
+        ->and($redirect[14])->toMatchArray(['code' => 'unresolved', 'severity' => 'low']);
+
+    $graph = json_decode((new JsonWriter)->encode($result->graph, $result->metadata), true);
+    if ((new ExecutableFinder)->find('node') !== null) {
+        expect(viewerText($graph)['unresolved'])
+            ->toContain("route('admin.users.indx') has no route with this name. {$file} Used in ")
+            ->toContain("route('admin.reports.daily') has no route with this name. {$file} Used in ");
+    }
+})->with(['fallback on' => [true], 'fallback off' => [false]]);
+
+it('keeps computed_no_route on a built name a registered route is as close to', function () {
+    $root = unregisteredAdmin();
+    file_put_contents("{$root}/resources/views/home.blade.php", "<a href=\"{{ adminRoute('users.indx') }}\">Go</a>\n<a href=\"{{ adminRoute('reports.daily') }}\">Go</a>\n");
+
+    $result = unregisteredScan(false, $root);
+    $targets = unregisteredTargets($result);
+    $problems = unregisteredProblems($result);
+
+    expect($targets['route:?:admin.users.indx'])->toMatchArray(['reason' => 'computed_no_route'])
+        ->and($targets['route:?:admin.users.indx']['unregistered']['computed'])->toBeTrue()
+        ->and($problems[1])->toMatchArray([
+            'severity' => 'high',
+            'message' => "\"Go\" points to route('admin.users.indx'), which does not exist: the page fails to render. ".unregisteredSentence("request()->getHost() === config('shop.panel_host')", true),
+        ])
+        ->and($targets['route:?:admin.reports.daily'])->toMatchArray(['reason' => 'group_not_registered', 'computed' => true])
+        ->and($problems[2]['severity'])->toBe('low');
+});
+
 it('words the reason in the viewer as the doctor does', function (string $condition, bool $computed, bool $generating) {
     $result = unregisteredScan(false, unregisteredVariant($condition, $generating));
     $graph = json_decode((new JsonWriter)->encode($result->graph, $result->metadata), true);

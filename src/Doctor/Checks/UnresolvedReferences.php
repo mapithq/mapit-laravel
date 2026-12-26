@@ -72,8 +72,11 @@ final class UnresolvedReferences implements Check
 
             return [Severity::Low, "route('{$value}'){$method} has no route in this run. {$hint['message']}", $hint['fix']];
         }
+        // An unregistered file is said after the generating site, or after a name a registered route is as close to.
+        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
+
         if (($target['reason'] ?? null) !== 'may_be_generated') {
-            return $report;
+            return [$report[0], $report[1].$unregistered, $report[2]];
         }
 
         $booted = $index->scanMode !== 'static';
@@ -81,8 +84,6 @@ final class UnresolvedReferences implements Check
         $lead = $booted
             ? "route('{$value}'){$method} has no route in this scan: it throws when this line runs. "
             : "route('{$value}'){$method} is none of the route names read from the code. ";
-
-        $unregistered = is_array($target['unregistered'] ?? null) ? ' '.UnregisteredNames::describe($target['unregistered'])['message'] : '';
 
         // The severity it has without a site: at most medium here, which a scan of the code alone does not lower.
         return [$severity, $lead.$hint['message'].$unregistered, $hint['fix']];
