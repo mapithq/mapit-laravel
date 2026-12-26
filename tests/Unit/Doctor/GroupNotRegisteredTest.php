@@ -19,9 +19,34 @@ use Symfony\Component\Process\ExecutableFinder;
 
 const UNREGISTERED_APP = __DIR__.'/../../Fixtures/apps/route-origins/shop-panel';
 
+const UNREGISTERED_PROVIDER = 'app/Providers/RouteServiceProvider.php';
+
+const UNREGISTERED_HOST = "request()->getHost() === config('shop.panel_host')";
+
+const UNREGISTERED_GUARDED = 'if ('.UNREGISTERED_HOST.") {\n                \$this->mapPanelRoutes();\n            }";
+
 const UNREGISTERED_VIEW = 'resources/views/home.blade.php';
 
 const UNREGISTERED_WHEN = "only when request()->getHost() === config('shop.panel_host') (app/Providers/RouteServiceProvider.php:15).";
+
+/**
+ * A file of the fixture with `\n` line endings (a Windows checkout has `\r\n`), and with each text replaced. A text
+ * that is not there throws: a replacement that matched nothing would run the test on the unchanged file.
+ *
+ * @param  array<string, string>  $replace  text => its replacement, applied in order
+ */
+function unregisteredFixture(string $path, array $replace = []): string
+{
+    $contents = str_replace("\r\n", "\n", file_get_contents(UNREGISTERED_APP."/{$path}"));
+    foreach ($replace as $search => $replacement) {
+        if (! str_contains($contents, $search)) {
+            throw new RuntimeException("Not found in {$path}: {$search}");
+        }
+        $contents = str_replace($search, $replacement, $contents);
+    }
+
+    return $contents;
+}
 
 /** @param  array<string, string>  $files  path => contents, over a copy of the fixture */
 function unregisteredApp(array $files): string
@@ -134,8 +159,7 @@ it('reports a name that is not behind a link at low severity too', function () {
 });
 
 it('says no condition and promises nothing for --host when it found none', function () {
-    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
-    $root = unregisteredApp(['app/Providers/RouteServiceProvider.php' => str_replace("if (request()->getHost() === config('shop.panel_host')) {\n                \$this->mapPanelRoutes();\n            }", '$this->mapPanelRoutes();', $provider)]);
+    $root = unregisteredApp(['app/Providers/RouteServiceProvider.php' => unregisteredFixture(UNREGISTERED_PROVIDER, [UNREGISTERED_GUARDED => '$this->mapPanelRoutes();'])]);
 
     $result = unregisteredScan(false, $root);
     $problem = unregisteredProblems($result)[1];
@@ -149,8 +173,7 @@ it('says no condition and promises nothing for --host when it found none', funct
 });
 
 it('does not suggest --host for a condition the host does not decide', function () {
-    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
-    $root = unregisteredApp(['app/Providers/RouteServiceProvider.php' => str_replace("request()->getHost() === config('shop.panel_host')", "config('shop.panel')", $provider)]);
+    $root = unregisteredApp(['app/Providers/RouteServiceProvider.php' => unregisteredFixture(UNREGISTERED_PROVIDER, [UNREGISTERED_HOST => "config('shop.panel')"])]);
 
     $problem = unregisteredProblems(unregisteredScan(false, $root))[1];
 
@@ -159,9 +182,8 @@ it('does not suggest --host for a condition the host does not decide', function 
 });
 
 it('takes the condition written inside the file when it holds every route', function () {
-    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
     $root = unregisteredApp([
-        'app/Providers/RouteServiceProvider.php' => str_replace("if (request()->getHost() === config('shop.panel_host')) {\n                \$this->mapPanelRoutes();\n            }", '$this->mapPanelRoutes();', $provider),
+        'app/Providers/RouteServiceProvider.php' => unregisteredFixture(UNREGISTERED_PROVIDER, [UNREGISTERED_GUARDED => '$this->mapPanelRoutes();']),
         'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nif (config('shop.panel')) {\n    Route::view('orders', 'home')->name('panel.orders.index');\n}\n",
     ]);
 
@@ -184,12 +206,14 @@ const UNREGISTERED_GENERATED = 'This app registers routes from config key shop.r
 /** The fixture with its panel file guarded by `$condition` ('' for none), and a site that generates routes when asked. */
 function unregisteredVariant(string $condition, bool $generating): string
 {
-    $provider = file_get_contents(UNREGISTERED_APP.'/app/Providers/RouteServiceProvider.php');
-    $host = "request()->getHost() === config('shop.panel_host')";
-    $guarded = "if ({$host}) {\n                \$this->mapPanelRoutes();\n            }";
-    $files = ['app/Providers/RouteServiceProvider.php' => str_replace($guarded, $condition === '' ? '$this->mapPanelRoutes();' : str_replace($host, $condition, $guarded), $provider)];
+    $replace = match ($condition) {
+        '' => [UNREGISTERED_GUARDED => '$this->mapPanelRoutes();'],
+        UNREGISTERED_HOST => [],
+        default => [UNREGISTERED_HOST => $condition],
+    };
+    $files = [UNREGISTERED_PROVIDER => unregisteredFixture(UNREGISTERED_PROVIDER, $replace)];
     if ($generating) {
-        $files['routes/web.php'] = file_get_contents(UNREGISTERED_APP.'/routes/web.php').UNREGISTERED_LOOP;
+        $files['routes/web.php'] = unregisteredFixture('routes/web.php').UNREGISTERED_LOOP;
     }
 
     return unregisteredApp($files);
@@ -252,7 +276,7 @@ function unregisteredAdmin(): string
     $links = ["route('admin.reports.daily')", "route('admin.users.indx')", "route('admin.other.page')", "adminRoute('reports.daily')", "adminRoute('users.indx')"];
     $root = unregisteredApp([
         'routes/panel.php' => "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::view('reports', 'home')->name('admin.reports');\n",
-        'routes/web.php' => file_get_contents(UNREGISTERED_APP.'/routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\nRoute::get('home/order', [\\App\\Http\\Controllers\\OrderController::class, 'show']);\n",
+        'routes/web.php' => unregisteredFixture('routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\nRoute::get('home/order', [\\App\\Http\\Controllers\\OrderController::class, 'show']);\n",
         'app/helpers.php' => "<?php\n\nfunction adminRoute(string \$page): string\n{\n    return route('admin.'.\$page);\n}\n",
         'resources/views/home.blade.php' => implode('', array_map(static fn (string $link): string => "<a href=\"{{ {$link} }}\">Go</a>\n", $links)),
         'app/Http/Controllers/OrderController.php' => "<?php\n\nnamespace App\\Http\\Controllers;\n\nclass OrderController\n{\n    public function index()\n    {\n        return redirect()->route('admin.users.gone');\n    }\n\n    public function show()\n    {\n        return redirect()->route('admin.reports.gone');\n    }\n}\n",
@@ -333,7 +357,7 @@ function unregisteredExact(bool $second, string $extra = ''): string
     $head = "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\n";
     $export = "Route::view('export', 'home')->name('admin.users.export');\n";
     $root = unregisteredApp([
-        'routes/web.php' => file_get_contents(UNREGISTERED_APP.'/routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\n".$extra,
+        'routes/web.php' => unregisteredFixture('routes/web.php')."\nRoute::view('admin/users', 'home')->name('admin.users.index');\nRoute::get('home/orders', [\\App\\Http\\Controllers\\OrderController::class, 'index']);\n".$extra,
         'routes/panel.php' => $head."Route::view('reports', 'home')->name('admin.reports');\n".($second ? '' : $export),
         'routes/api.php' => $head.($second ? $export : ''),
         'resources/views/home.blade.php' => "<a href=\"{{ route('admin.reports') }}\">Go</a>\n<a href=\"{{ route('admin.users.export') }}\">Go</a>\n<a href=\"{{ route('admin.users.indx') }}\">Go</a>\n",
