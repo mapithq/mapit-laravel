@@ -140,3 +140,62 @@ it('uses the layers under 20 drawn nodes until a layout is chosen by hand', func
     [19, false, false],
     [20, true, true],
 ])->skip($withoutNode, 'Node is not installed');
+
+/** How many pairs of edges with no node in common cross, drawn as straight lines. */
+function crossedLines(array $at, array $edges): int
+{
+    $side = static fn (array $a, array $b, array $c): int => (($b['x'] - $a['x']) * ($c['y'] - $a['y']) - ($b['y'] - $a['y']) * ($c['x'] - $a['x'])) <=> 0;
+    $crossed = 0;
+    foreach ($edges as $i => [$from, , $to]) {
+        foreach (array_slice($edges, $i + 1) as [$other, , $end]) {
+            if (array_intersect([$from, $to], [$other, $end]) !== []) {
+                continue;
+            }
+            [$a, $b, $c, $d] = [$at[$from], $at[$to], $at[$other], $at[$end]];
+            $crossed += (int) ($side($a, $b, $c) * $side($a, $b, $d) < 0 && $side($c, $d, $a) * $side($c, $d, $b) < 0);
+        }
+    }
+
+    return $crossed;
+}
+
+/** True when the straight line between two nodes keeps clear of a third one's circle. */
+function passesBy(array $at, string $from, string $to, string $node): bool
+{
+    [$a, $b, $p] = [$at[$from], $at[$to], $at[$node]];
+    [$dx, $dy] = [$b['x'] - $a['x'], $b['y'] - $a['y']];
+    $t = max(0, min(1, (($p['x'] - $a['x']) * $dx + ($p['y'] - $a['y']) * $dy) / ($dx * $dx + $dy * $dy)));
+
+    return hypot($p['x'] - $a['x'] - $t * $dx, $p['y'] - $a['y'] - $t * $dy) > 11;
+}
+
+it('crosses no lines where an order of the layers crosses none', function () {
+    $nodes = ['s' => 'controller_action', 'm0' => 'service', 'm1' => 'service', 'm2' => 'service', 't0' => 'table', 't1' => 'table', 't2' => 'table'];
+    $edges = [['s', 'calls', 'm0'], ['s', 'calls', 'm1'], ['s', 'calls', 'm2'], ['m0', 'reads', 't0'], ['m2', 'reads', 't0'], ['m1', 'reads', 't1'], ['m2', 'reads', 't2']];
+
+    expect(crossedLines(layeredLayout($nodes, $edges, 's'), $edges))->toBe(0);
+})->skip($withoutNode, 'Node is not installed');
+
+it('does not run a line through a node that is not at its ends', function (array $nodes, array $edges, string $focus, array $clear) {
+    $at = layeredLayout($nodes, $edges, $focus);
+
+    expect(passesBy($at, ...$clear))->toBeTrue();
+})->with([
+    'past a layer it skips' => [
+        ['page' => 'page', 'route' => 'route', 'action' => 'controller_action'],
+        [['page', 'navigates_to', 'route'], ['route', 'handled_by', 'action'], ['action', 'renders', 'page']],
+        'page', ['action', 'page', 'route'],
+    ],
+    'within one layer' => [
+        ['s' => 'service', 'a' => 'table', 'b' => 'table', 'c' => 'table'],
+        [['s', 'reads', 'a'], ['s', 'reads', 'b'], ['s', 'reads', 'c'], ['a', 'references', 'c']],
+        's', ['a', 'c', 'b'],
+    ],
+])->skip($withoutNode, 'Node is not installed');
+
+it('draws the same graph the same way in whatever order it is given', function () {
+    $nodes = ['s' => 'service', 'a' => 'table', 'b' => 'table', 'c' => 'model', 'd' => 'job'];
+    $edges = [['s', 'reads', 'a'], ['s', 'writes', 'b'], ['s', 'calls', 'c'], ['s', 'dispatches', 'd'], ['c', 'maps_to_table', 'a'], ['d', 'writes', 'b']];
+
+    expect(layeredLayout(array_reverse($nodes), array_reverse($edges), 's'))->toEqualCanonicalizing(layeredLayout($nodes, $edges, 's'));
+})->skip($withoutNode, 'Node is not installed');

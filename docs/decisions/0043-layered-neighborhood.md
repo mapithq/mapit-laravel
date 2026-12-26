@@ -17,10 +17,17 @@ any side, differently on each run, so the direction of a chain had to be read ed
 - With 20 nodes or more, the force layout stays.
 - A `Layers` button next to `Depth` switches by hand. It shows the layout in use. Once pressed, the choice
   holds for the page while the node or the depth changes; a reload returns to the automatic rule.
+- The order within a column is searched, not taken from one pass: the sweeps run from several starts with a
+  fixed sequence, then places are swapped and columns moved up or down while that gives fewer crossing lines,
+  lines through a node or edge labels on top of each other or of a node. The number of drawings tried is
+  bounded by what one costs to weigh, not by time, so a graph is always drawn the same. Above 60 drawn
+  nodes, reachable only with the button, one pass decides, as before.
 - Both layouts draw the same nodes and edges. Trace, "What depends on this?" and the hub list are unchanged.
 - Rows and columns are spaced by the drawn size of the labels, because Cytoscape wraps a long one.
 
 ## Why not layers everywhere
+
+These counts are from before the order was searched.
 
 Counts over 243 drawings from two real applications, force layout first, layers second:
 
@@ -39,6 +46,7 @@ callers and callees on opposite sides, and on the fixtures it crossed far more l
 
 ## Consequences
 
-- More edges cross than with the force layout. The layout is not random: the same graph is drawn the same.
+- More edges can cross than with the force layout. The layout is not random: the same graph is drawn the same.
+- Choosing the order takes up to about 0.2 s for 60 nodes, where one pass took under 20 ms.
 - `graph.json` is unchanged, so an old graph opens with either layout.
 - The layout is plain JavaScript and its tests run it in Node; they are skipped where Node is missing.
