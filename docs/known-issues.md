@@ -15,9 +15,24 @@ be. They are deferred to P12 (real-app hardening) or v0.2 (new features).
 | C5 | A route to a method the controller does not declare gives a `controller_action` node with no file and no warning. Useful as a dead-route finding. | A route to `OrderController@export`, which is not declared | P12 |
 | C6 | Package controllers (Fortify, Passkeys, Sanctum) are nodes with no body analysis, and the app's own Fortify actions (`app/Actions/Fortify/*`) are not linked to their routes (they are bound through `Fortify::createUsersUsing(...)`). | `POST /register` → `RegisteredUserController@store` stops there | v0.2 |
 | C8 | String and wildcard events (`Event::listen('order.*', …)`) and `Event::subscribe()` give no `listens` edge. | — | v0.2 |
-| C9 | A scheduled command's `handle()` is not analysed, and a mailable's view is not linked. | — | v0.2 |
+| C9 | No artisan command's `handle()` is analysed, scheduled or not, so its queries and model writes have no edge; nor is a mailable's view linked. Reading commands is the next step of database query tracking (ADR 0038). | `orders:prune` running `DB::table('order_notes')->delete()` | next pull request (commands), v0.2 (mailables) |
 | C10 | App wrappers around `view()` are followed only as global functions in files `composer.json` autoloads (`autoload.files`), with a literal name (ADR 0037). Methods (`$this->view('x')`, a base controller method), macros, wrappers that call other wrappers, and `shopView($name)` give no `renders` edge. | `$this->render('orders.index')` | v0.2 |
 | C11 | A prefix read from `config('key', 'x')` or `env('KEY', 'x')` in an app wrapper is the literal default, even when the app's config or `.env` sets the key to something else. The edge is `inferred`; a wrong default shows as an unresolved placeholder. | `view(config('shop.view_prefix', 'panel.') . $name)` | v0.2 |
+
+## Database queries
+
+Queries that bypass models (ADR 0038). None of these gives a wrong table name.
+
+| # | Issue | Example | Target |
+|---|---|---|---|
+| D1 | A query builder given to an Eloquent builder is not read: the inner table has no edge and no unresolved entry. | `Order::whereIn('id', DB::table('order_notes')->select('order_id'))` | v0.2 |
+| D2 | Model methods are not followed, so a query in a scope or a custom model method has no edge. | `$order->archive()` running `DB::table('order_archive')->insert(...)` | v0.2 |
+| D3 | Raw SQL is read only as a plain literal holding one statement of a small grammar. A variable, a constant or interpolation, a CTE, `union`, a subquery, `truncate`, `natural` or `lateral` joins, index hints and `schema.table` give no edge and an unresolved entry. | `DB::select('select * from orders union select * from orders')` | — |
+| D4 | A `schema.table` name given to the query builder gives no edge and no unresolved entry. | `DB::table('shop.orders')->delete()` | v0.2 |
+| D5 | Tables joined by an Eloquent builder and `DB::raw()` fragments are not read. | `Order::join('order_notes', ...)` | v0.2 |
+| D6 | `DB::connection()` naming the default connection gives a second node for one table, as `Schema::connection()` does in migrations. | `DB::connection('mysql')->table('orders')` is `table:mysql.orders` | — |
+| D7 | `mapit:impact` keeps one step per caller, so a method with two different writes to one table shows only one of them. | `update()` and `delete()` of `order_notes` in one method | v0.2 |
+| D8 | `mapit:doctor` can report a false `table_without_migration` (`low`): migrations in module folders are not read, a migration that takes the table name from config does not name it, and a temporary table has no migration. | `Modules/Shop/database/migrations` | v0.2 |
 
 ## Filament
 
