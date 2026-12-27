@@ -119,4 +119,14 @@ class OrderController
     {
         return view($name)->render();
     }
+
+    public function conditional(Request $request)
+    {
+        return view('orders.index', ['order' => Order::first()])->fragmentIf($request->ajax(), 'table');
+    }
+
+    public function conditionals(Request $request)
+    {
+        return view('orders.index', ['order' => Order::first()])->fragmentsIf($request->ajax(), ['table']);
+    }
 }

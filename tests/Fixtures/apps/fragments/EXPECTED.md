@@ -8,9 +8,9 @@ strings. It is the contract for the rendered view sections of
 folder. `file:line` references are checked by `tests/Unit/Fixtures/FragmentsFixtureTest.php`: if you edit the
 fixture, update the lines here in the same change.
 
-**This is the final result, not today's.** A scan today has the `renders` edges without the new meta, none from a
-service, and no `script` element, `table` element or `triggers` edge to an element. Each section names the step
-that delivers it, by its number in the plan's PR table:
+**This is the final result, not today's.** Step 3 is built. A scan today has no `renders` edge from a service, and
+no `script` element, `table` element or `triggers` edge to an element. Each section names the step that delivers
+it, by its number in the plan's PR table:
 
 | Step | Delivers |
 |---|---|
@@ -44,12 +44,16 @@ A blank meta cell means the edge has neither `fragment` nor `blade_fragment`.
 | `ca:OrderController@html` | `orders.partials.html` | certain | `fragment` | `app/Http/Controllers/OrderController.php:66` | 3 |
 | `ca:OrderController@both` | `orders.show` | certain | | `app/Http/Controllers/OrderController.php:72` | 3 |
 | `ca:OrderController@viaWrapper` | `shop.cart` | certain | `fragment`, `via: helper:shopView` | `app/Http/Controllers/OrderController.php:90` | 3 |
+| `ca:OrderController@conditional` | `orders.index` | certain | | `app/Http/Controllers/OrderController.php:125` | 3 |
+| `ca:OrderController@conditionals` | `orders.index` | certain | | `app/Http/Controllers/OrderController.php:130` | 3 |
 | `service:App\Services\OrderHtml` | `orders.partials.service-row` | certain | `fragment`, `from_method: row` | `app/Services/OrderHtml.php:11` | 4 |
 | `service:App\Services\OrderHtml` | `orders.partials.export` | certain | `fragment`, `from_method: export` | `app/Services/OrderHtml.php:16` | 4 |
 
 `both` renders `orders.show` twice, once into a string (`app/Http/Controllers/OrderController.php:72`) and once as
 the response (`app/Http/Controllers/OrderController.php:75`). One edge stands for both, and `fragment` is written
 only when every render of the edge is a fragment. `export` is called only by the `orders:export` command.
+`conditional` and `conditionals` use `fragmentIf()` and `fragmentsIf()`, which return the whole view when the
+condition is false, so their edges have no `fragment`.
 The seven `Route::view` routes of `routes/web.php` keep their `renders` edges, unchanged.
 
 ## `script` elements and their route edges (steps 5 and 8)
@@ -203,7 +207,7 @@ named by its `#id`.
    (`resources/views/orders/urls.blade.php:19`) or string (`resources/views/orders/urls.blade.php:20`), and no
    `triggers` for the handler of the template script (`resources/views/orders/decoys.blade.php:51`).
 5. A `certain` edge from a URL with `${}` or a concatenation.
-6. `meta.fragment` on `index`, `modal` or `both`.
+6. `meta.fragment` on `index`, `modal`, `both`, `conditional` or `conditionals`.
 7. Expansion of `orders.index` in the Trace of `orders.section`, or of any full page reached by an `<a href>`.
 8. A `renders` edge from the job (`app/Jobs/SendOrderSummaryJob.php:17`) or from the command itself
    (`app/Console/Commands/ExportOrdersCommand.php:15`).

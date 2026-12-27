@@ -58,7 +58,7 @@ it('has an EXPECTED.md whose file:line references point at real lines', function
 
 it('points every renders edge at a line that renders a view', function () {
     preg_match_all('/^\| `(?:ca:|service:)[^`]*` \| `[\w.-]+` \|.*`([\w.\/-]+\.php):(\d+)` \|[^|]*\|$/m', fragmentsExpected(), $matches, PREG_SET_ORDER);
-    expect(count($matches))->toBe(14);
+    expect(count($matches))->toBe(16);
 
     foreach ($matches as [, $path, $line]) {
         expect(fragmentsLine($path, (int) $line))->toMatch('/view\(|View::make\(|shopView\(/', "{$path}:{$line} renders nothing");

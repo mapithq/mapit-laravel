@@ -161,6 +161,16 @@ Reads each routed action's body and follows the services it calls, up to
 | `Controllers\RawSql` | Pure: the tables and operation of a hand-written SQL statement, by a strict grammar, or null when it cannot be read (ADR 0038). |
 | `Controllers\EloquentMethods` | Read and write method names. |
 
+### Views turned into strings (`Controllers\MethodAnalyzer`, ADR 0037)
+
+A `renders` edge says `meta.fragment` when the view becomes a string in the expression that names it. Two things
+decide it: the methods called on the view (`render()`, `toHtml()`, `renderSections()`, `fragment()`, `fragments()`,
+with `with…()` and `nest()` in between), else the code around the expression (a `(string)` cast or a
+concatenation, also through a ternary or `??`). Nothing is followed through a variable. `view()->first([...])` gives
+an `inferred` edge for each listed view that `ProjectFiles::viewNames()` has. One edge stands for every render of a
+view by one method, so after the walk `fragment`, `blade_fragment` and `via: view()->first` are kept only where all
+of them agree. It is read in every body the analyzer walks; `renders` still starts only at a controller action.
+
 ### Queries that bypass models (`Controllers\DbQueries`, `Controllers\RawSql`)
 
 A query on the `DB` facade (or the global `DB` alias) or on an injected connection gives a `reads` / `writes` edge

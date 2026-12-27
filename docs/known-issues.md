@@ -21,6 +21,7 @@ be. They are deferred to P12 (real-app hardening) or v0.2 (new features).
 | C14 | Not read as commands: a package's commands, a command outside a `Console` namespace that extends a package's command class, and `Artisan::command()` outside the route files. Two classes with one name share a node. | `class Sync extends Vendor\BaseCommand` in `app/Tools` | v0.2 |
 | C15 | The viewer's tree lists scheduled tasks only: an unscheduled command is found by search, or from what it uses. | `orders:import` | v0.2 (viewer) |
 | C10 | App wrappers around `view()` are followed only as global functions in files `composer.json` autoloads (`autoload.files`), with a literal name (ADR 0037). Methods (`$this->view('x')`, a base controller method), macros, wrappers that call other wrappers, and `shopView($name)` give no `renders` edge. | `$this->render('orders.index')` | v0.2 |
+| C16 | A view is marked as turned into a string only in the expression that names it, and `view()->first()` is read for a literal list of the app's own views. `view()->make()` gives no `renders` edge. | `$v = view('rows'); return $v->render();`, `view()->first(['shop::rows'])` | v0.2 |
 | C11 | A prefix read from `config('key', 'x')` or `env('KEY', 'x')` in an app wrapper is the literal default, even when the app's config or `.env` sets the key to something else. The edge is `inferred`; a wrong default shows as an unresolved placeholder. | `view(config('shop.view_prefix', 'panel.') . $name)` | v0.2 |
 
 ## Database queries

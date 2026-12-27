@@ -1,7 +1,8 @@
 # 0037. Rendered fragments, script requests and the app's own view and route helpers
 
-Status: accepted. The first part (app view and route helpers) is built. The sections from "Rendered fragments" to
-"The viewer and `mapit:impact`" are decided and **not built yet**: the
+Status: accepted. The first part (app view and route helpers) and "Rendered fragments" (step 3 of the plan) are
+built. The sections from "`renders` from a service" to "The viewer and `mapit:impact`" are decided and **not built
+yet**: the
 [`fragments` fixture](../../tests/Fixtures/apps/fragments/EXPECTED.md) states what a scan must find once they are.
 They come from `docs/plans/2026-12-14-rendered-view-responses.md` and the owner's decisions on it
 (2026-12-14 and 2026-12-15).
@@ -104,7 +105,7 @@ exactly: `panel. orders.show` never exists, so the link is dead in the app whate
   as a literal `route()` to a missing name; a guarded one is `medium` (owner decision, 2026-12-15): the page renders, the link is empty.
 - An app that passed `mapit:doctor` because of this gap can now exit 1: an unguarded dead name is a real `RouteNotFoundException`.
 
-# Rendered views and the pages that fetch them (decided, not built yet)
+# Rendered views and the pages that fetch them
 
 Many pages load HTML or data from a route by script (`$.get`, `fetch`, `axios`, `$.ajax`, `.load`, DataTables), and
 the action turns a view into a string. A scan has the action's `renders` edge but not the request, so the buttons of
@@ -116,13 +117,16 @@ Everything is additive and `schema_version` stays 1.
 
 | `renders` meta | When |
 |---|---|
-| `fragment: true` | the view is turned into a string in the same expression: `->render()`, `->toHtml()`, `->renderSections()`, `->fragment()`, `->fragments()`, a `(string)` cast, interpolation or concatenation |
+| `fragment: true` | the view is turned into a string in the same expression: `->render()`, `->toHtml()`, `->renderSections()`, `->fragment()`, `->fragments()`, a `(string)` cast or concatenation (`.` and `.=`). `->with…()` and `->nest()` may come between |
 | `blade_fragment` | the `@fragment` name of `->fragment('rows')` |
 | `via: view()->first` | `view()->first([...])`. Only the views of the list that exist get an edge, each `inferred`, as for `@componentFirst` |
 
 One edge stands for every render of a view by one method, so `fragment` and `blade_fragment` are written only when
 all of them agree (the rule `includes` meta already follows). `response()->view()` and a returned `view()` are full
-responses. A wrapper call (`shopView('cart')->render()`) keeps its `via: helper:<function>`. No new
+responses. `fragmentIf()` and `fragmentsIf()` give no `fragment` (decided 2026-12-27): with a false condition they
+return the whole view. Neither does a view held in a variable and rendered later, or one that passes through a call
+Mapit does not know to hand the view back. PHP interpolation starts with a variable, so a `view()` call cannot be
+interpolated. A wrapper call (`shopView('cart')->render()`) keeps its `via: helper:<function>`. No new
 `metadata.unresolved` entry: a view name built at run time stays a known limit.
 
 ## `renders` from a service
@@ -220,8 +224,6 @@ and a literal bound to an app method's parameter (`$this->partial('x')`, moved t
 
 ## Open points (to decide before the step that needs them)
 
-1. **`fragmentIf()` / `fragmentsIf()`** return the whole view when the condition is false. Proposed: no
-   `fragment`, as for two renders that do not agree.
 2. **Buttons ADR 0039 leaves out** (no text, `title` or `aria-label`; close buttons; `$attributes`) that a handler
    links. Proposed: an icon-only button or a close button becomes an element once a handler links it; a component's
    `$attributes` button stays out.

@@ -18,6 +18,8 @@ Route::get('/orders/via-service', [OrderController::class, 'viaService'])->name(
 Route::get('/orders/via-wrapper', [OrderController::class, 'viaWrapper'])->name('orders.via-wrapper');
 Route::get('/orders/via-condition', [OrderController::class, 'viaCondition'])->name('orders.via-condition');
 Route::get('/orders/dynamic/{type}', [OrderController::class, 'dynamic'])->name('orders.dynamic');
+Route::get('/orders/conditional', [OrderController::class, 'conditional'])->name('orders.conditional');
+Route::get('/orders/conditionals', [OrderController::class, 'conditionals'])->name('orders.conditionals');
 Route::view('/orders/list', 'orders.list')->name('orders.list');
 Route::view('/orders/inline', 'orders.inline')->name('orders.inline');
 Route::view('/orders/listeners', 'orders.listeners')->name('orders.listeners');
