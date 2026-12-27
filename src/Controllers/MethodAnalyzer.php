@@ -49,6 +49,9 @@ final class MethodAnalyzer
 
     private const PENDING_REQUEST = 'Illuminate\Http\Client\PendingRequest';
 
+    /** View methods that return the rendered string (ADR 0037). */
+    private const TO_STRING = ['render', 'tohtml', 'rendersections', 'fragment', 'fragments'];
+
     private const HTTP_CLIENTS = [self::PENDING_REQUEST, 'Illuminate\Http\Client\Factory'];
 
     /** Disk methods that reach the storage service; `url()` and `path()` only build strings. */
@@ -97,6 +100,12 @@ final class MethodAnalyzer
     /** The expression `chain()` is reading. */
     private ?Expr $current = null;
 
+    /** @var WeakMap<Expr, array<string, mixed>> `renders` meta of a view that the code around it turns into a string */
+    private WeakMap $stringified;
+
+    /** @var array<string, string>|null the app's views, as `ProjectFiles::viewNames()` */
+    private ?array $views = null;
+
     private string $class = '';
 
     /** The class that declares the method being walked: what `self::` names. */
@@ -121,6 +130,7 @@ final class MethodAnalyzer
         $this->fates = new WeakMap;
         $this->builders = new WeakMap;
         $this->walked = new WeakMap;
+        $this->stringified = new WeakMap;
     }
 
     /** @return list<Finding> empty when the app does not declare the method */
@@ -136,7 +146,7 @@ final class MethodAnalyzer
         $this->helpers[strtolower($method)] = true;
         $this->body($found['node']);
 
-        return $this->certainFirst($this->findings);
+        return $this->agreedRenders($this->certainFirst($this->findings));
     }
 
     /** @return list<Finding> */
@@ -147,7 +157,7 @@ final class MethodAnalyzer
         $this->properties = $class === '' ? [] : $this->propertiesOf($class);
         $this->body($closure);
 
-        return $this->certainFirst($this->findings);
+        return $this->agreedRenders($this->certainFirst($this->findings));
     }
 
     /** @return array{file: string, node: Stmt\ClassMethod, scope: string}|null the method, own, from a trait or inherited, and the class it is part of */
@@ -186,6 +196,7 @@ final class MethodAnalyzer
         $this->fates = new WeakMap;
         $this->builders = new WeakMap;
         $this->walked = new WeakMap;
+        $this->stringified = new WeakMap;
         $this->inner = $this->current = null;
         $this->inSubquery = false;
         $this->class = $this->self = $class;
@@ -241,6 +252,13 @@ final class MethodAnalyzer
 
             return;
         }
+        if ($node instanceof Expr\Cast\String_ || $node instanceof Expr\AssignOp\Concat) {
+            $this->stringify($node->expr, ['fragment' => true]);
+        }
+        if ($node instanceof Expr\BinaryOp\Concat) {
+            $this->stringify($node->left, ['fragment' => true]);
+            $this->stringify($node->right, ['fragment' => true]);
+        }
         // `$action(...)` on an injected invokable class runs its `__invoke`.
         if ($node instanceof Expr\FuncCall && $node->name instanceof Expr\Variable
             && ($type = $this->typeOf($node->name)) !== null) {
@@ -252,6 +270,8 @@ final class MethodAnalyzer
             $this->current = $node;
             $this->chain($root, $calls);
             if ($root instanceof Expr) {
+                // `($a ? view('x') : view('y'))->render()`
+                $this->stringify($root, $this->viewMeta($calls));
                 $this->children($root);
             }
             foreach ($calls as $call) {
@@ -373,14 +393,15 @@ final class MethodAnalyzer
         $wrapper = $this->viewHelpers?->find($first['name']);
 
         match (true) {
-            $function === 'view' => $this->renders($first),
+            $function === 'view' && $first['args'] === [] && strtolower((string) ($second['name'] ?? '')) === 'first' => $this->rendersFirst($second, $this->viewMeta(array_slice($calls, 2))),
+            $function === 'view' => $this->renders($first, $this->viewMeta(array_slice($calls, 1))),
             $this->inertia && $function === 'inertia' => $this->inertiaHelper($calls),
             $function === 'to_route' => $this->redirects($first),
             $function === 'redirect' && $second !== null && $second['name'] === 'route' => $this->redirects($second),
             $function === 'response' && $second !== null && $second['name'] === 'view' => $this->renders($second),
             $function === 'event' => $this->dispatchesArgument($first, EdgeType::Dispatches, 'event', ['via' => 'event-helper']),
             in_array($function, ['dispatch', 'dispatch_sync'], true) => $this->dispatchesArgument($first, EdgeType::Dispatches, 'job'),
-            $wrapper !== null => $this->wrapperRenders($first, $wrapper),
+            $wrapper !== null => $this->wrapperRenders($first, $wrapper, $this->viewMeta(array_slice($calls, 1))),
             default => null,
         };
 
@@ -428,7 +449,9 @@ final class MethodAnalyzer
                 return;
             case 'View':
                 if ($method === 'make') {
-                    $this->renders($first);
+                    $this->renders($first, $this->viewMeta(array_slice($calls, 1)));
+                } elseif ($method === 'first') {
+                    $this->rendersFirst($first, $this->viewMeta(array_slice($calls, 1)));
                 }
 
                 return;
@@ -1160,21 +1183,48 @@ final class MethodAnalyzer
         }
     }
 
-    private function renders(array $call): void
+    /** @param  array<string, mixed>  $meta */
+    private function renders(array $call, array $meta = []): void
     {
         $view = $this->literal($call['args'][0]->value ?? null);
         if ($view === null || $view === '') {
             return;
         }
         $view = str_replace('/', '.', $view);
-        $this->findings[] = new Finding(EdgeType::Renders, "page:{$view}", $view, $this->file, $call['line']);
+        $this->findings[] = new Finding(EdgeType::Renders, "page:{$view}", $view, $this->file, $call['line'], $meta);
+    }
+
+    /**
+     * `view()->first(['a', 'b'])`: which one is shown is known at run time only, so each view of the list
+     * that the app has is `inferred`, as for `@componentFirst`.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private function rendersFirst(array $call, array $meta): void
+    {
+        $list = $call['args'][0]->value ?? null;
+        if (! $list instanceof Expr\Array_) {
+            return;
+        }
+        $this->views ??= $this->files?->viewNames() ?? [];
+        foreach ($list->items as $item) {
+            $view = str_replace('/', '.', (string) $this->literal($item?->value));
+            if (isset($this->views[$view])) {
+                $this->findings[] = new Finding(
+                    EdgeType::Renders, "page:{$view}", $view, $this->file, $call['line'],
+                    ['via' => 'view()->first', ...$meta], Confidence::Inferred,
+                );
+            }
+        }
     }
 
     /**
      * `shopView('orders.index')` where the app's `shopView()` is `view('panel.' . $name)`. Only a literal name is read.
      * One plain `return view('<literal>' . $name)` is `certain`; any other wrapper is a reading of app code.
+     *
+     * @param  array<string, mixed>  $meta
      */
-    private function wrapperRenders(array $call, NameWrapper $wrapper): void
+    private function wrapperRenders(array $call, NameWrapper $wrapper, array $meta): void
     {
         $argument = $this->literal($call['args'][0]->value ?? null);
         $view = $argument === null ? null : $wrapper->name($argument);
@@ -1184,8 +1234,94 @@ final class MethodAnalyzer
         $view = str_replace('/', '.', $view);
         $this->findings[] = new Finding(
             EdgeType::Renders, "page:{$view}", $view, $this->file, $call['line'],
-            ['via' => "helper:{$wrapper->function}"], $wrapper->plain ? Confidence::Certain : Confidence::Inferred,
+            ['via' => "helper:{$wrapper->function}", ...$meta], $wrapper->plain ? Confidence::Certain : Confidence::Inferred,
         );
+    }
+
+    /**
+     * The `renders` meta of a view expression (ADR 0037): from the methods called on it, or else from what
+     * the code around it does with it. A call that is not known to hand the view back ends the reading.
+     *
+     * @param  list<array{name: string|null, args: list<Node\Arg>, line: int, function: bool}>  $calls  the calls on the view
+     * @return array<string, mixed>
+     */
+    private function viewMeta(array $calls): array
+    {
+        foreach ($calls as $call) {
+            $name = strtolower((string) $call['name']);
+            if (in_array($name, self::TO_STRING, true)) {
+                $fragment = $name === 'fragment' ? (string) $this->literal($call['args'][0]->value ?? null) : '';
+
+                return ['fragment' => true, ...($fragment === '' ? [] : ['blade_fragment' => $fragment])];
+            }
+            // `fragmentIf()` lands here too: with a false condition it gives the whole view.
+            if ($name !== 'nest' && ! str_starts_with($name, 'with')) {
+                return [];
+            }
+        }
+
+        return $this->current === null ? [] : $this->stringified[$this->current] ?? [];
+    }
+
+    /**
+     * Notes what happens to the value of an expression, on the calls that may give it.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private function stringify(Expr $expr, array $meta): void
+    {
+        if ($meta === []) {
+            return;
+        }
+        if ($expr instanceof Expr\Ternary) {
+            $this->stringify($expr->if ?? $expr->cond, $meta);
+            $this->stringify($expr->else, $meta);
+        } elseif ($expr instanceof Expr\BinaryOp\Coalesce) {
+            $this->stringify($expr->left, $meta);
+            $this->stringify($expr->right, $meta);
+        } else {
+            $this->stringified[$expr] = $meta;
+        }
+    }
+
+    /**
+     * One edge stands for every render of a view by one method, so it only says what they all do: `fragment`,
+     * `blade_fragment` and `via: view()->first` are dropped where another render of that view differs.
+     *
+     * @param  list<Finding>  $findings
+     * @return list<Finding>
+     */
+    private function agreedRenders(array $findings): array
+    {
+        $said = static fn (Finding $f): array => [
+            'fragment' => $f->meta['fragment'] ?? null,
+            'blade_fragment' => $f->meta['blade_fragment'] ?? null,
+            'via' => ($f->meta['via'] ?? null) === 'view()->first' ? 'view()->first' : null,
+        ];
+        $agreed = [];
+        foreach ($findings as $finding) {
+            if ($finding->type !== EdgeType::Renders) {
+                continue;
+            }
+            $agreed[$finding->target] ??= $said($finding);
+            foreach ($said($finding) as $key => $value) {
+                if ($agreed[$finding->target][$key] !== $value) {
+                    $agreed[$finding->target][$key] = null;
+                }
+            }
+        }
+
+        return array_map(static function (Finding $finding) use ($agreed, $said): Finding {
+            if ($finding->type !== EdgeType::Renders) {
+                return $finding;
+            }
+            $drop = array_filter($said($finding), static fn (mixed $value, string $key): bool => $value !== null && $agreed[$finding->target][$key] === null, ARRAY_FILTER_USE_BOTH);
+
+            return $drop === [] ? $finding : new Finding(
+                $finding->type, $finding->target, $finding->label, $finding->file, $finding->line,
+                array_diff_key($finding->meta, $drop), $finding->confidence,
+            );
+        }, $findings);
     }
 
     /** `inertia('Page', [...])`, `inertia()->render(...)` and `inertia()->location(...)`. */
