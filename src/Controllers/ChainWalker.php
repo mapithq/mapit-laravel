@@ -84,7 +84,7 @@ final class ChainWalker
         $follow = [];
         $unread = [];
         foreach ($findings as $finding) {
-            // `renders`, `navigates_to` and `authorized_by` cannot start in a service (schema section 8).
+            // Schema section 8: `navigates_to` and `authorized_by` cannot start in a service, nor `renders` in a job or command.
             if (! in_array(NodeType::fromId($from), $finding->type->allowedFrom(), true)) {
                 continue;
             }
@@ -110,7 +110,10 @@ final class ChainWalker
                 }
                 $meta = ['route_name' => $finding->label, ...$meta];
             }
-            if (in_array($finding->type, [EdgeType::Calls, EdgeType::Reads, EdgeType::Writes, EdgeType::Dispatches, EdgeType::RequestsExternal], true) && $fromMethod !== null) {
+            // A controller action is one method already, so its `renders` needs no `from_method`.
+            $methodScoped = in_array($finding->type, [EdgeType::Calls, EdgeType::Reads, EdgeType::Writes, EdgeType::Dispatches, EdgeType::RequestsExternal], true)
+                || ($finding->type === EdgeType::Renders && NodeType::fromId($from) === NodeType::Service);
+            if ($methodScoped && $fromMethod !== null) {
                 $meta['from_method'] = $fromMethod;
             }
 

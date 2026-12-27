@@ -29,6 +29,7 @@ final class ImpactRules
     public const SHOWS = [
         'controller_action' => EdgeType::Renders,
         'route' => EdgeType::Renders,
+        'service' => EdgeType::Renders,
         'resource' => EdgeType::Registers,
     ];
 

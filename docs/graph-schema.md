@@ -489,7 +489,7 @@ Use `from`, `to` and `type`.
 |---|---|---|---|
 | `contains` | page | ui_element | The view contains the element. |
 | `includes` | page | page | `@include`, `@includeIsolated`, `@extends`, `@component`, `@componentFirst`, `<x-…>`. `meta.directive` says which. |
-| `renders` | controller_action, route; service (planned, ADR 0037) | page | `view()`, `Route::view()` (`meta.via: Route::view`), a full-page component (`meta.via: livewire`), an app function that wraps `view()` (`meta.via: helper:<function>`, ADR 0037), `view()->first()` (`meta.via: view()->first`, `inferred`). `meta.fragment` when the view becomes a string (ADR 0037). |
+| `renders` | controller_action, route, service | page | `view()`, `Route::view()` (`meta.via: Route::view`), a full-page component (`meta.via: livewire`), an app function that wraps `view()` (`meta.via: helper:<function>`, ADR 0037), `view()->first()` (`meta.via: view()->first`, `inferred`). `meta.fragment` when the view becomes a string (ADR 0037). From a service, `meta.from_method` is the method that renders (section 9), so two methods that render one view are two edges. A job, listener, mailable, notification or command has no `renders` edge of its own. |
 | `navigates_to` | ui_element, controller_action, route | route | Link, `href`, `redirect()->route()`, and a `Route::redirect()` route pointing at its target (`meta.via: redirect`). From a link through an app function that wraps `route()`: `meta.via: helper:<function>`, always `inferred` (ADR 0037). |
 | `submits_to` | ui_element | route | Form action. Through an app `route()` wrapper: `meta.via: helper:<function>`, `inferred`. |
 | `handled_by` | route | controller_action | |
@@ -564,12 +564,12 @@ Specified by [ADR 0037](decisions/0037-rendered-fragments-and-script-requests.md
 | `renders` edge | `fragment` | `true`: the view is turned into a string in the same expression (`->render()`, `->toHtml()`, `->renderSections()`, `->fragment()`, `->fragments()`, `(string)`, concatenation). Not for `fragmentIf()` / `fragmentsIf()`. Only when every render the edge stands for is |
 | `renders` edge | `blade_fragment` | the `@fragment` name of `->fragment('rows')`, when it is a literal. Only when every render the edge stands for names it |
 | `renders` edge | `via` | `view()->first`: each existing view of a `view()->first([...])` or `View::first()` list, the edge `inferred`. Left out when the method also renders that view another way |
+| `renders` edge from a `service` | `from_method` | the service method that renders. "Every render the edge stands for" above means every render by that method |
 
 **Planned, not written yet:** the rest of this section, and the rows above marked as planned for it.
 
 | Where | Key | Notes |
 |---|---|---|
-| `renders` edge from a `service` | `from_method` | the service method that renders |
 | `ui_element` of kind `script` | `client`, `target_kind`, `function`, `method_guessed` | a request in an inline script. `client`: `jquery`, `fetch`, `axios`, `datatables`; `target_kind`: `literal`, `pattern`, `asset`. Id `ui_element:<view>:script:<METHOD>:<target>` |
 | | `target_reason` | no edge: `variable`, `route_with_suffix`, `template_literal`, `concatenation`, or `uri_matching_pending` (literal paths and patterns until they are matched) |
 | | `purpose`, `server_side`, `legacy_api` | DataTables: `purpose: data` |

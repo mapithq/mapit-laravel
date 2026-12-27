@@ -36,7 +36,7 @@ enum EdgeType: string
 
         return match ($this) {
             self::Contains, self::Includes => [NodeType::Page],
-            self::Renders => [NodeType::ControllerAction, NodeType::Route],
+            self::Renders => [NodeType::ControllerAction, NodeType::Route, NodeType::Service],
             self::NavigatesTo => [NodeType::UiElement, NodeType::ControllerAction, NodeType::Route],
             self::SubmitsTo => [NodeType::UiElement],
             self::HandledBy => [NodeType::Route],

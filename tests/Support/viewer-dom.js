@@ -23,11 +23,11 @@ class FakeElement {
   tags() { return this.children.flatMap(c => [c.tag, ...c.tags()]); }
 }
 
-function viewerPage(graph, hash) {
+function viewerPage(graph, hash, impact = { follow: [], method_aware: [], shows: {} }) {
   const elements = new Map();
   const byId = id => { if (!elements.has(id)) elements.set(id, new FakeElement('div')); return elements.get(id); };
   byId('mapit-graph').textContent = JSON.stringify(graph);
-  byId('mapit-context').textContent = JSON.stringify({ root: '/app', impact: { follow: [], method_aware: [], shows: {} } });
+  byId('mapit-context').textContent = JSON.stringify({ root: '/app', impact });
   globalThis.document = { getElementById: byId, createElement: tag => new FakeElement(tag), documentElement: new FakeElement('html') };
   globalThis.location = { hash: hash, search: '' };
   globalThis.window = { addEventListener() {} };

@@ -642,11 +642,14 @@ function impactOf(target) {
     }
   }
   const shown_ = new Set();
-  for (const state of reached.values()) {
-    const shows = RULES.shows[nodes.get(state.id).type];
-    if (!shows || (state.edge && state.edge.type === 'registers')) continue;
+  for (const state of queue) {
+    const type = nodes.get(state.id).type, shows = RULES.shows[type];
+    // A class that mixes methods is looked at once per affected method, any other node once.
+    const aware = RULES.method_aware.includes(type);
+    if (!shows || (!aware && reached.get(state.id) !== state) || (state.edge && state.edge.type === 'registers')) continue;
+    const other = e => aware && state.method && e.meta.from_method && e.meta.from_method.toLowerCase() !== state.method.toLowerCase();
     for (const e of out.get(state.id) || []) {
-      if (e.type !== shows || !usable(e) || nodes.get(e.to).type !== 'page') continue;
+      if (e.type !== shows || other(e) || !usable(e) || nodes.get(e.to).type !== 'page') continue;
       if (!pages.has(e.to)) pageEntry(e.to).reason = 'displays ' + nodes.get(state.id).label;
       shown_.add(e.to);
       edges.add(e);

@@ -26,7 +26,7 @@ There is no cache between runs yet: every scan parses the whole app
 |---|---|
 | `src/Scanner.php` | The pipeline: detect → files → extractors → resolver |
 | `src/Commands/` | `ScanCommand` (`php artisan mapit:scan [--json] [--output=] [--open] [--host=] [--scheme=] [--no-static-fallback]`), `DoctorCommand` (`php artisan mapit:doctor [--json] [--severity=]`), `ImpactCommand` (`php artisan mapit:impact {target} [--json] [--certain]`) |
-| `src/Impact/` | The backwards walk: `TargetResolver`, `ImpactAnalyzer`, `ImpactReport`, `ImpactRules` (ADR 0033). A step into a table carries the query's `operation` and `role`, and a write is kept before a read (ADR 0038) |
+| `src/Impact/` | The backwards walk: `TargetResolver`, `ImpactAnalyzer`, `ImpactReport`, `ImpactRules` (ADR 0033). A step into a table carries the query's `operation` and `role`, and a write is kept before a read (ADR 0038). An affected service method shows the pages that method renders (ADR 0037) |
 | `src/Doctor/` | Problem checks over the resolved graph (ADR 0032) |
 | `src/Graph/` | Graph value objects, no I/O |
 | `src/Detect/` | Stack detection (`StackDetector`, `Stack`, `FrontendTool`) |
@@ -169,7 +169,9 @@ with `with…()` and `nest()` in between), else the code around the expression (
 concatenation, also through a ternary or `??`). Nothing is followed through a variable. `view()->first([...])` gives
 an `inferred` edge for each listed view that `ProjectFiles::viewNames()` has. One edge stands for every render of a
 view by one method, so after the walk `fragment`, `blade_fragment` and `via: view()->first` are kept only where all
-of them agree. It is read in every body the analyzer walks; `renders` still starts only at a controller action.
+of them agree. It is read in every body the analyzer walks. `ChainWalker` writes the edge from a controller action
+or from a service (then with `from_method`, so agreement and the edge are per method), and drops it for a job,
+listener, mailable, notification or command.
 
 ### Queries that bypass models (`Controllers\DbQueries`, `Controllers\RawSql`)
 

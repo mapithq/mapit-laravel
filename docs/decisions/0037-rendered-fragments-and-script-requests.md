@@ -1,8 +1,8 @@
 # 0037. Rendered fragments, script requests and the app's own view and route helpers
 
-Status: accepted. The first part (app view and route helpers) and "Rendered fragments" (step 3 of the plan) are
-built. The sections from "`renders` from a service" to "The viewer and `mapit:impact`" are decided and **not built
-yet**: the
+Status: accepted. The first part (app view and route helpers), "Rendered fragments" (step 3 of the plan) and
+"`renders` from a service" (step 4) are built. The sections from "Script requests" to "The viewer and `mapit:impact`"
+are decided and **not built yet**: the
 [`fragments` fixture](../../tests/Fixtures/apps/fragments/EXPECTED.md) states what a scan must find once they are.
 They come from `docs/plans/2026-12-14-rendered-view-responses.md` and the owner's decisions on it
 (2026-12-14 and 2026-12-15).
@@ -135,6 +135,9 @@ A service method that renders a view (`return view('x')->render()`) is a fact, s
 `service`, with `meta.from_method`. A trace reaches it only through the `calls` edge to that method
 ([section 9](../graph-schema.md#9-tracing-method-aware)). This includes a service that only an artisan command
 calls. A `renders` edge from a command, job, listener, mailable or notification itself stays out.
+
+`mapit:impact` lists the page an affected service method renders, as it does for an affected controller action
+(ADR 0033): only the renders of that method, or all of them when the service as a whole is the target.
 
 ## Script requests
 
