@@ -216,7 +216,7 @@ Format: `<type>:<key>`. The prefix is the node type exactly.
 | Type | Key | Example |
 |---|---|---|
 | `page` | Dotted view name. Package views keep `::`. A class component's inline template is `component::<tag name>`, a full-page Livewire component (Filament pages included) is `livewire::<FQCN>`, an Inertia page is `inertia::<Name>` (see below). | `page:checkout`, `page:mail::invoice`, `page:component::forms.search` |
-| `ui_element` | `<view>:<kind>:<METHOD>:<target>`. `kind` is `link`, `form`, `button` or `livewire`. `target` is the route name if static, else the literal URI (for a script button, method `JS`, see below). A repeat of the same key in one view gets `~2`, `~3`, … in document order (a button that joined a form with `form=` is numbered after the others, ADR 0039). | `ui_element:checkout:button:POST:orders.store` |
+| `ui_element` | `<view>:<kind>:<METHOD>:<target>`. `kind` is `link`, `form`, `button` or `livewire` (planned, ADR 0037: `script` and `table`). `target` is the route name if static, else the literal URI (for a script button, method `JS`, see below). A repeat of the same key in one view gets `~2`, `~3`, … in document order (a button that joined a form with `form=` is numbered after the others, ADR 0039). | `ui_element:checkout:button:POST:orders.store` |
 | `route` | `<METHODS>:<domain?><uri>`. Methods upper-case, sorted, joined with `\|`. `HEAD` is dropped when `GET` is present. The URI starts with `/` (or follows the domain), has no trailing slash (except `/`), and keeps `{param}` as written. A domain that is not a literal is written as the source says it (see "Domains, prefixes and relative links"). | `route:POST:/orders`, `route:GET\|POST:/login` |
 | `controller_action` | `<FQCN>@<method>`. Invokable controllers use `@__invoke`. Closures use `closure@<file>:<line>`. | `controller_action:App\Http\Controllers\OrderController@store` |
 | `form_request`, `service`, `model`, `event`, `listener`, `job`, `notification`, `mailable`, `policy` | FQCN, no leading `\`. A closure listener is `closure@<file>:<line>`. | `model:App\Models\Order` |
@@ -489,7 +489,7 @@ Use `from`, `to` and `type`.
 |---|---|---|---|
 | `contains` | page | ui_element | The view contains the element. |
 | `includes` | page | page | `@include`, `@includeIsolated`, `@extends`, `@component`, `@componentFirst`, `<x-…>`. `meta.directive` says which. |
-| `renders` | controller_action, route | page | `view()`, `Route::view()` (`meta.via: Route::view`), a full-page component (`meta.via: livewire`), an app function that wraps `view()` (`meta.via: helper:<function>`, ADR 0037). |
+| `renders` | controller_action, route; service (planned, ADR 0037) | page | `view()`, `Route::view()` (`meta.via: Route::view`), a full-page component (`meta.via: livewire`), an app function that wraps `view()` (`meta.via: helper:<function>`, ADR 0037). |
 | `navigates_to` | ui_element, controller_action, route | route | Link, `href`, `redirect()->route()`, and a `Route::redirect()` route pointing at its target (`meta.via: redirect`). From a link through an app function that wraps `route()`: `meta.via: helper:<function>`, always `inferred` (ADR 0037). |
 | `submits_to` | ui_element | route | Form action. Through an app `route()` wrapper: `meta.via: helper:<function>`, `inferred`. |
 | `handled_by` | route | controller_action | |
@@ -509,7 +509,7 @@ Use `from`, `to` and `type`.
 
 | `registers` | panel, resource | resource, page | A panel's resources and pages; a resource's pages. |
 | `manages` | resource | model | `$model` (`meta.via: convention` when it is only implied by the name). |
-| `triggers` | ui_element | controller_action | The code a Filament action or save form runs on the server; the component method a Livewire element runs (ADR 0039). |
+| `triggers` | ui_element | controller_action; ui_element of kind `script` (planned, ADR 0037) | The code a Filament action or save form runs on the server; the component method a Livewire element runs (ADR 0039); planned: the request a script handler makes. |
 
 From an actor, a `writes` edge with `meta.via: convention` is Filament's default save,
 which no line of the app states. An `authorized_by` edge with `meta.via: filament` is
@@ -553,6 +553,30 @@ A query whose table cannot be read gives no edge. It is not a third confidence v
 | `metadata.unresolved` | `kind: query`, `id` the actor's id, `target: {by: "table", value: <reason>}`, `evidence`; one entry per actor and reason |
 
 A connection name that cannot be read is recorded the same way, with the reason of the name. `reason` is `variable`, `property`, `config`, `expression` or `raw-sql`. The SQL text is never copied into `meta`.
+
+### Rendered views and script requests (ADR 0037)
+
+Specified by [ADR 0037](decisions/0037-rendered-fragments-and-script-requests.md). **Planned, not written yet:**
+everything in this section, and the rows above marked as planned for it. All of it is additive, so
+`schema_version` stays 1.
+
+| Where | Key | Notes |
+|---|---|---|
+| `renders` edge | `fragment` | `true`: the view is turned into a string in the same expression. Only when every render the edge stands for is |
+| `renders` edge | `blade_fragment` | the `@fragment` name of `->fragment('rows')` |
+| `renders` edge | `via` | `view()->first`: each existing view of the list, `inferred` |
+| `renders` edge from a `service` | `from_method` | the service method that renders |
+| `ui_element` of kind `script` | `client`, `target_kind`, `function`, `method_guessed` | a request in an inline script. `client`: `jquery`, `fetch`, `axios`, `datatables`; `target_kind`: `literal`, `pattern`, `asset`. Id `ui_element:<view>:script:<METHOD>:<target>` |
+| | `target_reason` | no edge: `variable`, `route_with_suffix`, `template_literal`, `concatenation`, or `uri_matching_pending` (literal paths and patterns until they are matched) |
+| | `purpose`, `server_side`, `legacy_api` | DataTables: `purpose: data` |
+| `navigates_to` / `submits_to` from a `script` element | `via` | `script`, or the more precise `url-pattern`, `helper:<function>`, `relative` and the other ADR 0034 values |
+| `ui_element` of kind `table` | | a `<table>` a DataTable loads; method `JS` |
+| `triggers` edge to a `script` element | `event`, `selector`, `delegated`, `via`, `prevent_default`, `cross_view` | `via`: `handler`, `onclick`, `function:<name>`, `form-submit`, `datatables`. `certain` for `#id` and `onclick` in the same view; `inferred` for loose or delegated selectors and across views |
+| `page` node | `script_handlers`, `datatables_unreadable` | counts by outcome |
+
+Tracing, planned: a `renders` edge is followed into the view's `contains` and `includes` when it has `fragment`
+without `blade_fragment`, or when the trace reached its route through a `script` element. Otherwise a rendered page
+stays where the trace ends, as today.
 
 ## 9. Tracing (method-aware)
 
