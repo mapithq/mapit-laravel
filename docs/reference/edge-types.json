@@ -21,7 +21,8 @@
         "type": "renders",
         "from": [
             "controller_action",
-            "route"
+            "route",
+            "service"
         ],
         "to": [
             "page"

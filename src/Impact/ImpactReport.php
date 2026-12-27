@@ -75,16 +75,23 @@ final class ImpactReport
         }
 
         // Pages that display something affected. The walk does not continue from them.
-        foreach ($this->first as $key) {
-            $id = $this->states[$key]['id'];
+        foreach ($this->states as $key => $state) {
+            $id = $state['id'];
             $type = NodeType::fromId($id);
+            // A class that mixes methods is looked at once per affected method, any other node once.
+            $aware = in_array($type, ImpactRules::METHOD_AWARE, true);
+            if (! $aware && $this->first[Node::canonicalId($id)] !== $key) {
+                continue;
+            }
             $shows = ImpactRules::SHOWS[$type->value] ?? null;
             // A resource reached through one of its own pages says nothing about the others.
             if ($shows === null || $this->states[$key]['edge']?->type === EdgeType::Registers) {
                 continue;
             }
             foreach ($this->index->outgoing($id, $shows) as $edge) {
-                if (($this->usable)($edge) && NodeType::fromId($edge->to) === NodeType::Page) {
+                $from = $edge->meta['from_method'] ?? null;
+                $other = $aware && $state['method'] !== null && is_string($from) && strcasecmp($from, $state['method']) !== 0;
+                if (! $other && ($this->usable)($edge) && NodeType::fromId($edge->to) === NodeType::Page) {
                     $page = $this->node($edge->to);
                     $pages[$page->id] ??= $this->entry($page) + ['reason' => 'displays '.$this->node($id)->label, 'elements' => []];
                 }

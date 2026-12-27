@@ -7,12 +7,12 @@ use Mapit\Scanner;
 
 /*
  * The `renders` rows of the `fragments` fixture that are delivered so far (ADR 0037). Rows of later
- * steps (a render in a service) are not read yet, and must not appear.
+ * steps are not read yet, and must not appear.
  */
 
 const RENDERS_FIXTURE = __DIR__.'/../../Fixtures/apps/fragments';
 
-const RENDERS_DELIVERED = ['today', '3'];
+const RENDERS_DELIVERED = ['today', '3', '4'];
 
 /** @return array<string, string> `from|page` => what the edge must say */
 function fragmentsExpectedRenders(): array
@@ -51,7 +51,7 @@ function fragmentsRenders(): array
 
 it('finds exactly the renders edges of the delivered steps', function () {
     $expected = fragmentsExpectedRenders();
-    expect($expected)->toHaveCount(14);
+    expect($expected)->toHaveCount(16);
 
     $actual = [];
     foreach (fragmentsRenders() as $edge) {

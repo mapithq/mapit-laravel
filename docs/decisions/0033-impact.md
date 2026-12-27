@@ -19,8 +19,9 @@ break? The graph already holds the answer.
   `listens` is followed from the listener to its event, since dispatching the event runs it.
 - Not followed, because nearly everything would then depend on everything: `relates_to`,
   `references`, `governs`, and a redirect from a controller action.
-- A page that an affected action or route renders, or an affected resource registers, is listed,
-  but the walk stops there. `renders` is not otherwise followed.
+- A page that an affected action, route or service method renders, or an affected resource
+  registers, is listed, but the walk stops there. `renders` is not otherwise followed. A service
+  shows the pages of the affected method only (ADR 0037).
 - The walk is method-aware (graph schema section 9, mirrored): a caller of `cancel()` is not
   affected by what only `create()` does.
 - Breadth first, so each chain shown is a shortest one. Other paths may exist.

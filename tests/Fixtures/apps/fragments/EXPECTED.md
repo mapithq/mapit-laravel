@@ -8,7 +8,7 @@ strings. It is the contract for the rendered view sections of
 folder. `file:line` references are checked by `tests/Unit/Fixtures/FragmentsFixtureTest.php`: if you edit the
 fixture, update the lines here in the same change.
 
-**This is the final result, not today's.** Step 3 is built. A scan today has no `renders` edge from a service, and
+**This is the final result, not today's.** Steps 3 and 4 are built. A scan today has
 no `script` element, `table` element or `triggers` edge to an element. Each section names the step that delivers
 it, by its number in the plan's PR table:
 
