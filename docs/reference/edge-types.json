@@ -92,7 +92,8 @@
             "controller_action",
             "service",
             "listener",
-            "job"
+            "job",
+            "command"
         ],
         "to": [
             "service"
@@ -104,7 +105,8 @@
             "controller_action",
             "service",
             "listener",
-            "job"
+            "job",
+            "command"
         ],
         "to": [
             "model",
@@ -117,7 +119,8 @@
             "controller_action",
             "service",
             "listener",
-            "job"
+            "job",
+            "command"
         ],
         "to": [
             "model",
@@ -158,6 +161,7 @@
             "service",
             "listener",
             "job",
+            "command",
             "model"
         ],
         "to": [
@@ -201,7 +205,8 @@
             "controller_action",
             "service",
             "listener",
-            "job"
+            "job",
+            "command"
         ],
         "to": [
             "external_api"

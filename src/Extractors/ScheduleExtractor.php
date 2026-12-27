@@ -12,6 +12,7 @@ use Mapit\Graph\Graph;
 use Mapit\Graph\Node;
 use Mapit\Graph\NodeType;
 use Mapit\Routes\ClassLocator;
+use Mapit\Support\ArtisanCommands;
 use Mapit\Support\ProjectFiles;
 use Mapit\Support\SourceLines;
 use PhpParser\Node\Expr;
@@ -19,7 +20,6 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar;
-use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
 
 /**
@@ -201,25 +201,11 @@ final class ScheduleExtractor implements Extractor
         return '?';
     }
 
-    /** @return array<string, string> artisan name => class, from `$signature` or `$name` */
+    /** @return array<string, string> artisan name => class */
     private function commands(): array
     {
-        $commands = [];
-        foreach ($this->files->app() as $file) {
-            foreach ((new NodeFinder)->findInstanceOf($this->files->stmts($file), Stmt\Class_::class) as $class) {
-                if ($class->namespacedName === null || $class->isAbstract() || ! str_contains("\\{$class->namespacedName}", '\\Console\\')) {
-                    continue;
-                }
-                foreach ($class->getProperties() as $property) {
-                    foreach ($property->props as $prop) {
-                        if (in_array($prop->name->toString(), ['signature', 'name'], true) && $prop->default instanceof Scalar\String_) {
-                            $name = preg_split('/\s+/', trim($prop->default->value))[0];
-                            $commands[$name] = $class->namespacedName->toString();
-                        }
-                    }
-                }
-            }
-        }
+        $commands = array_column(ArtisanCommands::classes($this->files), 'class', 'name');
+        unset($commands['']); // the key of the unreadable ones
 
         return $commands;
     }

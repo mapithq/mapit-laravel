@@ -8,6 +8,7 @@ use Mapit\Detect\StackDetector;
 use Mapit\Doctor\Doctor;
 use Mapit\Doctor\Problem;
 use Mapit\Extractors\BladeExtractor;
+use Mapit\Extractors\CommandExtractor;
 use Mapit\Extractors\ControllerExtractor;
 use Mapit\Extractors\EventExtractor;
 use Mapit\Extractors\Extractor;
@@ -59,6 +60,7 @@ final class Scanner
             new EventExtractor,
             new JobExtractor,
             new NotificationExtractor,
+            new CommandExtractor,
             new ScheduleExtractor,
         ]);
     }
@@ -80,6 +82,7 @@ final class Scanner
             new EventExtractor,
             new JobExtractor,
             new NotificationExtractor,
+            new CommandExtractor,
             new ScheduleExtractor,
         ]);
     }
@@ -108,10 +111,14 @@ final class Scanner
         $ran = [];
         $mode = [];
         $routes = null;
+        $unreadable = [];
         foreach ($this->extractors as $extractor) {
             if ($extractor->supports($stack)) {
                 $extractor->extract($files, $graph);
                 $ran[] = class_basename($extractor);
+            }
+            if ($extractor instanceof CommandExtractor) {
+                $unreadable = $extractor->unreadable();
             }
             if ($extractor instanceof RouteExtractor) {
                 $reason = $extractor->fallbackReason();
@@ -134,7 +141,7 @@ final class Scanner
         }
         // A scan that fell back to the code read every file, so it has none that was not registered.
         $unregistered = $routes === null || ($mode['scan_mode'] ?? null) !== 'runtime' ? [] : $routes->unregisteredFiles();
-        $resolved = $this->resolver->resolve($graph, $files, RouteSiteReport::generating($sites), $unregistered);
+        $resolved = $this->resolver->resolve($graph, $files, RouteSiteReport::generating($sites), $unregistered, $unreadable);
         $labelled = (new LabelTranslator)->apply($resolved->graph, Translations::for($files));
         (new ExternalUsage)->apply($labelled, $files);
         sort($ran, SORT_STRING);
