@@ -32,7 +32,7 @@ enum EdgeType: string
     /** @return list<NodeType> */
     public function allowedFrom(): array
     {
-        $actors = [NodeType::ControllerAction, NodeType::Service, NodeType::Listener, NodeType::Job];
+        $actors = [NodeType::ControllerAction, NodeType::Service, NodeType::Listener, NodeType::Job, NodeType::Command];
 
         return match ($this) {
             self::Contains, self::Includes => [NodeType::Page],

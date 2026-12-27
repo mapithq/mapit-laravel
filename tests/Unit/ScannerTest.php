@@ -9,7 +9,7 @@ it('describes the scan without leaking absolute paths', function () {
     $result = Scanner::staticOnly()->scan(SCANNER_SHOP);
 
     expect($result->metadata['app_name'])->toBe('shop')
-        ->and($result->metadata['extractors'])->toBe(['BladeExtractor', 'ControllerExtractor', 'EventExtractor', 'FormRequestExtractor', 'JobExtractor', 'MigrationExtractor', 'ModelExtractor', 'NotificationExtractor', 'PolicyExtractor', 'RouteExtractor', 'ScheduleExtractor'])
+        ->and($result->metadata['extractors'])->toBe(['BladeExtractor', 'CommandExtractor', 'ControllerExtractor', 'EventExtractor', 'FormRequestExtractor', 'JobExtractor', 'MigrationExtractor', 'ModelExtractor', 'NotificationExtractor', 'PolicyExtractor', 'RouteExtractor', 'ScheduleExtractor'])
         ->and($result->metadata['stats']['files_scanned'])->toBeGreaterThan(20)
         ->and((new JsonWriter)->encode($result->graph, $result->metadata))->not->toContain(realpath(SCANNER_SHOP));
 });

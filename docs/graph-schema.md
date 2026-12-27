@@ -37,7 +37,7 @@ reasoning behind the main choices is in
 | `route_sites` | object[] | The places that generate routes, and in a runtime scan the lines that registered the `dynamic` routes (ADR 0042). Absent when there is none. See "Route origins". |
 | `scan_host` | object | Only after `mapit:scan --host` read at least one host: `hosts` (those read, in the order given) and `scheme` (ADR 0042). |
 | `stats` | object | `nodes`, `edges`, `nodes_by_type`, `edges_by_type`, `inferred_edges`, `files_scanned`, `files_from_cache`, `duration_ms`. |
-| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query`, ADR 0038), `id` (node id, or the id of the removed edge), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view` (`table` for a `query` entry), with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
+| `unresolved` | object[] | What the resolver could not link, sorted by `kind` then `id`: `kind` (`placeholder`, `missing_view`, `dangling_edge`; `livewire` is planned, ADR 0039; `query`, ADR 0038; `command`, ADR 0038 amendment), `id` (node id, or the id of the removed edge; for a command, `command:?:<class>` or `command:?:closure@<file>:<line>`, which is no node), `missing` (the absent endpoint, dangling edges only), `target` (what was looked for, placeholders and missing views: `by` is `name`, `uri`, `action` or `view` (`table` for a `query` entry; `command` for a command, with the class or closure as `value`), with `value` and, for a route, `method`), `evidence` (`file:line` strings). |
 | `problems` | object[] | What `mapit:doctor` reports (ADR 0032), most severe first: `code` (`broken_link`, `missing_csrf`, `missing_auth`, `orphaned_route`, `route_file_not_loaded_at_runtime`, `route_conditions_conflict`, `unrouted_action`, `model_without_migration`, `table_without_model`, `table_without_migration`, `unresolved`), `severity` (`high`, `medium`, `low`), `message`, `fix`, and when known `file`, `line` (relative, 1-based) and `node` (the node it is about). |
 
 Metadata never contains absolute paths (they would leak the user's home folder).
@@ -92,7 +92,7 @@ A `protected_by` edge from a route carries `meta.roles`, `meta.abilities` and
 | `listener`, `job`, `notification`, `mailable` | `queued: true` for `ShouldQueue`; `queue` and `connection` when literal. |
 | `listener` | `closure: true` for a closure listener. |
 | `notification` | `channels`: sorted literals and channel classes from `via()`; `channels_partial: true` when `via()` cannot be fully read. Absent without `via()`. |
-| `command` | `class` when the app declares the command. |
+| `command` | `class` when the app declares the command class; `closure: true` for an `Artisan::command()` closure. A command whose name is not written out has no node (`metadata.unresolved`, `kind: command`). |
 | `scheduler` | `tasks`: `{target, frequency, file, line}` in file order. `target` is a node id, or `closure`, `exec`, `command`, `job` for what has no node. |
 
 **Filament meta** (ADR 0024):
@@ -240,7 +240,7 @@ Rules for all IDs:
 ### External API meta
 
 An `external_api` node has `used_by` (ids of the entry points that reach it: actions, jobs,
-listeners), `call_sites` (distinct lines that call it) and, when `config/services.php` has the
+listeners, commands), `call_sites` (distinct lines that call it) and, when `config/services.php` has the
 service, `config_keys` (names only) and `host` (only from a plain string). A `requests_external`
 edge may carry `http_method`, `url` (a literal), `config_key`, `disk` or `via: sdk`.
 `env()` values are never read.
@@ -496,16 +496,16 @@ Use `from`, `to` and `type`.
 | `protected_by` | route, ui_element | middleware | From a route, `meta.position` keeps the order. From an element, `@auth` / `@guest`: `meta.via`, `meta.guard`, `meta.negated`. |
 | `validated_by` | controller_action | form_request | |
 | `authorized_by` | controller_action, route, ui_element | policy | `authorize()`, `can:`, `@can`. `meta.ability`. |
-| `calls` | controller_action, service, listener, job | service | From an interface to a class that implements it: `meta.implementation: true`, `meta.via`: `binding`, `contextual-binding` or `implements` (ADR 0022). |
-| `reads`, `writes` | controller_action, service, listener, job | model, table | |
+| `calls` | controller_action, service, listener, job, command | service | From an interface to a class that implements it: `meta.implementation: true`, `meta.via`: `binding`, `contextual-binding` or `implements` (ADR 0022). |
+| `reads`, `writes` | controller_action, service, listener, job, command | model, table | |
 | `relates_to` | model | model | `meta.relation` (`hasMany`, …), `meta.name`, `meta.foreign_key` (`via: convention` when not written in code), `meta.through`, `meta.pivot_table`. |
 | `maps_to_table` | model | table | |
 | `governs` | policy | model | `meta.via`: `registered` or `convention`. |
 | `references` | table | table | A foreign key. `meta.column`, `meta.references`, `meta.on_delete`; `via: convention` for a bare `constrained()`. |
-| `dispatches` | controller_action, service, listener, job, model | event, job, notification, mailable | For notifications and mail, `meta.via`: `notify`, `notification-facade`, `on-demand`, `mail-facade`. |
+| `dispatches` | controller_action, service, listener, job, command, model | event, job, notification, mailable | For notifications and mail, `meta.via`: `notify`, `notification-facade`, `on-demand`, `mail-facade`. |
 | `schedules` | scheduler | job, command | `meta.frequency`: the method name, `cron:<expression>`, or `?`. Jobs carry `meta.method: handle`. |
 | `listens` | listener | event | `meta.method` is the handler (absent for a closure). `meta.via`: `registered`, `Event::listen`, `type-hint`. |
-| `requests_external` | controller_action, service, listener, job | external_api | |
+| `requests_external` | controller_action, service, listener, job, command | external_api | |
 
 | `registers` | panel, resource | resource, page | A panel's resources and pages; a resource's pages. |
 | `manages` | resource | model | `$model` (`meta.via: convention` when it is only implied by the name). |

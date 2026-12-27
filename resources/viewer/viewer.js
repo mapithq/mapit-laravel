@@ -983,6 +983,7 @@ function groupNotRegistered(target) {
 function unresolvedText(u) {
   const t = u.target, code = value => el('code', {}, value);
   if (u.kind === 'query' && t) return [`A query here ${queryReason(t.value, 0)}; Mapit cannot tell which table it touches.`];
+  if (u.kind === 'command' && t) return ['The name of the artisan command ', code(t.value), ' is not written out in the code, so what it does is not on the map.'];
   if (u.kind === 'dangling_edge') return ['A link to ', code(u.missing || u.id), ' was dropped: its target does not exist.'];
   if (!t) return [`${u.kind}: `, code(u.missing || u.id)];
   if (t.by === 'view') return ['View ', code(t.value), ' was not found.'];

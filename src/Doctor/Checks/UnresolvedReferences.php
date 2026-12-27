@@ -45,7 +45,7 @@ final class UnresolvedReferences implements Check
             [$file, $line] = $this->site($sites[0] ?? null);
             $more = count($sites) > 1 ? ' Used in '.count($sites).' places.' : '';
 
-            yield new Problem(self::CODE, $severity, $message.$more, $file, $line, $fix, in_array($kind, [UnresolvedReference::DANGLING_EDGE, UnresolvedReference::LIVEWIRE], true) ? null : $id);
+            yield new Problem(self::CODE, $severity, $message.$more, $file, $line, $fix, in_array($kind, [UnresolvedReference::DANGLING_EDGE, UnresolvedReference::LIVEWIRE, UnresolvedReference::COMMAND], true) ? null : $id);
         }
     }
 
@@ -120,6 +120,11 @@ final class UnresolvedReferences implements Check
                 'Nothing to do if this is intended; '.($value === 'raw-sql'
                     ? 'Mapit reads hand-written SQL only as one simple statement in a string literal.'
                     : 'a literal table name or a class constant lets Mapit draw it.'),
+            ],
+            $kind === UnresolvedReference::COMMAND => [
+                Severity::Low,
+                "The name of the artisan command {$value} is not written out in the code, so what it does is not on the map.",
+                'Nothing to do if this is intended; a literal $signature, $name or #[AsCommand] name lets Mapit draw it.',
             ],
             $kind === UnresolvedReference::DANGLING_EDGE => [Severity::Low, 'A link to '.(is_string($missing) ? $missing : $id).' was dropped: its target does not exist.', 'Usually a class that was renamed or removed; check the code at this line.'],
             $kind === UnresolvedReference::LIVEWIRE && ($target['reason'] ?? null) === 'dynamic' => [Severity::Low, "A Livewire component named at run time ({$value}) cannot be checked statically.", 'Nothing to do if the name is always valid.'],

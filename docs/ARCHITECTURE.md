@@ -210,7 +210,7 @@ Replays migrations in filename order into `table` nodes (columns, foreign keys) 
 Policy nodes with their abilities and a `governs` edge to the model (ADR 0016).
 `Policies\PolicyRegistry` holds the explicit registrations, shared with `ClassKinds`.
 
-## Background work (`Event`, `Job`, `Notification`, `Schedule` extractors)
+## Background work (`Event`, `Job`, `Notification`, `Command`, `Schedule` extractors)
 
 See [ADR 0019](decisions/0019-events-jobs-notifications-scheduler.md).
 
@@ -219,7 +219,9 @@ See [ADR 0019](decisions/0019-events-jobs-notifications-scheduler.md).
 | `Extractors\EventExtractor` | Events and listeners from `$listen`, `Event::listen()` and type-hint discovery. |
 | `Extractors\JobExtractor` | Jobs and what `handle()` does. |
 | `Extractors\NotificationExtractor` | Notifications with channels, and mailables. |
-| `Extractors\ScheduleExtractor` | The `scheduler` root, `command` nodes and `schedules` edges. |
+| `Extractors\CommandExtractor` | Artisan commands (classes and `Artisan::command()` closures) and what they do; the unreadable names (ADR 0038, amendment). |
+| `Extractors\ScheduleExtractor` | The `scheduler` root, `schedules` edges, and `command` nodes for scheduled commands, the framework's included. |
+| `Support\ArtisanCommands` | Which classes are commands and the name each is run by; shared by the two extractors above. |
 | `Controllers\ChainWalker` | Writes an entry point's findings and follows services; shared with `ControllerExtractor`. |
 | `Controllers\ViewHelpers` | The app's own functions that wrap `view()`: a call with a literal name is a `renders` edge with `via: helper:<function>` (ADR 0037). |
 | `Controllers\QueueMeta` | `queued`, `queue`, `connection`. |
@@ -251,6 +253,7 @@ extractor tests compare their output to it by id and confidence. See
 | `models` | Table naming, pivots, inherited and trait relations, twin relations, polymorphic and through relations, non-literal values. |
 | `migrations` | Later table changes, renames and drops, filename order across folders, foreign key styles, a named connection. |
 | `queries` | Database queries that bypass models (ADR 0038): the facade, an injected connection, the query builder, raw SQL, and the queries whose table cannot be read. |
+| `commands` | Artisan commands: each way to name one, scheduled or not, closures, a base class, and unreadable names (no `EXPECTED.md`; the test states what it expects). |
 
 Guards: `pint.json` excludes `tests/Fixtures` (formatting would shift lines),
 `composer.json` keeps the fixtures out of the classmap, and
@@ -297,7 +300,7 @@ See [ADR 0011](decisions/0011-resolver-and-scanner.md).
 
 | Class | Role |
 |---|---|
-| `Scanner` | Detects the stack, runs the extractors that support it (Route, Controller, FormRequest, Model, Migration, Blade, Policy, Event, Job, Notification, Schedule, in that order), then the resolver. Returns the graph and metadata; writes nothing. `forApplication()` reads the booted router, `staticOnly()` reads files only. |
+| `Scanner` | Detects the stack, runs the extractors that support it (Route, Controller, FormRequest, Model, Migration, Blade, Policy, Event, Job, Notification, Command, Schedule, in that order), then the resolver. Returns the graph and metadata; writes nothing. `forApplication()` reads the booted router, `staticOnly()` reads files only. |
 | `Resolve\RouteMatcher` | Which route a method, URI and host reach (ADR 0034). The Resolver, Inertia pattern links and `Route::redirect()` share it. |
 | `Resolve\PageBases` | The routes that serve a page (`renders`, `handled_by`, `includes`): a link on it takes their domains and resolves a relative href against each (ADR 0034). Also finds `<base href>`. |
 | `Support\RelativeUrl` | A relative reference against a path, as a browser resolves it. Pure. |

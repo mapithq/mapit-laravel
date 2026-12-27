@@ -6,7 +6,7 @@ the code follows in several pull requests.
 **Built:** query builder calls on a literal table name, through the facade or an injected connection, with
 `DB::connection()`, builders held in a variable or returned, joins, `from()` and subqueries; class constants; raw SQL;
 the unresolved entries of those calls and the doctor sentence for them; `table_without_migration`, the change to
-`table_without_model`, and the operation in `mapit:impact`; the viewer.
+`table_without_model`, and the operation in `mapit:impact`; the viewer; artisan commands (amendment below).
 
 Choices made while building, where this record did not say:
 
@@ -168,8 +168,7 @@ reason), as unreadable UI targets do (ADR 0030). Edge and node shapes are in
 are added, so `schema_version` stays 1.
 
 **Not read:** `Schema::` calls and migrations (`MigrationExtractor` owns them), DDL in `DB::statement`, `DB::raw()`
-fragments, Eloquent joins (`Order::join()`), and artisan commands (`command` is not an actor yet; a follow-up right
-after this series, owner 2026-12-14).
+fragments and Eloquent joins (`Order::join()`). Artisan commands came in a follow-up (amendment below).
 
 **Commands.** `mapit:impact` shows the operation. `mapit:doctor` no longer reports `table_without_model` for a table
 that is read or written, and gains `table_without_migration` at `low`: only for a `certain` query-builder or raw SQL
@@ -184,3 +183,30 @@ dump exists. It is raised to `medium` after one real-app scan shows it stays qui
   `MigrationExtractor`; the doctor skips prefixed tables for this reason.
 - The raw SQL grammar is strict: it misses valid SQL rather than name a wrong table.
 - `straightJoin*` does not exist on Laravel 11 and 12, so no version guard is needed.
+
+## Amendment: artisan commands (owner, 2026-12-14: right after the series)
+
+`command` is an actor, as `job` is: what `handle()` does (`__invoke()` when there is no `handle()`) gives the same
+edges a job's does, queries and everything else, and the services it calls are followed. No new node or edge type,
+so `schema_version` stays 1.
+
+**Which commands.** Every class of `app/` that is not abstract and extends `Illuminate\Console\Command`,
+`GeneratorCommand`, `MigrationGeneratorCommand` or Symfony's `Command` (run by `execute()`), directly or through a
+base class of the app, in any namespace. A class in a `Console` namespace with another parent from outside the app
+counts when its name can be read. `Artisan::command()` closures in the route files count too: the analysis already
+takes a closure, as for listeners.
+
+**Name.** As `Illuminate\Console\Command` reads it: `#[Signature]`, else `$signature`, else `$name`, else
+`#[AsCommand]` (the first name, without aliases). Properties are inherited; attributes are read on the class only.
+The id stays `command:<name>`, so a scheduled command and its `handle()` are one node.
+
+**Unreadable names.** A name that is not a string written out (a constant, concatenation, `config()`, `setName()`)
+gives no node, because the id would be invented, and so no edge. It is listed in `metadata.unresolved` as
+`kind: command`, and `mapit:doctor` reports it at `low`. A class with no name that another command extends is a base,
+not a command, and is not listed.
+
+**Every command has a node**, with or without anything found, as every job has: it is an entry point of the app.
+
+**Not read:** calls to a command (`Artisan::call()`, `$this->call()`), commands of packages, and `Artisan::command()`
+outside the route files.
+

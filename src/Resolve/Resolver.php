@@ -27,7 +27,7 @@ final class Resolver
      * @param  array<string, mixed>|null  $generating  the `route_sites` entry a missing route name is reported with, when the app generates routes
      * @param  list<array{file: string, names: list<string>, condition: string|null, site: array{file: string, line: int, kind: string}|null}>  $unregistered  route files a runtime scan registered nothing from
      */
-    public function resolve(Graph $graph, ProjectFiles $files, ?array $generating = null, array $unregistered = []): ResolveResult
+    public function resolve(Graph $graph, ProjectFiles $files, ?array $generating = null, array $unregistered = [], array $known = []): ResolveResult
     {
         $nodes = [];
         foreach ($graph->nodes() as $node) {
@@ -48,7 +48,7 @@ final class Resolver
         $splits = [];
         /** @var array<string, true> $assets canonical placeholder ids of links to a static file no route answers (ADR 0041) */
         $assets = [];
-        $unresolved = [];
+        $unresolved = $known;
         /** @var array<string, RouteMatch> $linked edge id => the routes its URL reaches (ADR 0034) */
         $linked = [];
         /** @var array<string, list<Evidence>> $moved route id => the evidence of the links that reached it */
